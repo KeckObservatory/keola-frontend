@@ -29,7 +29,7 @@ UT), `darkState` (0/1).
 | Path | What it is |
 |---|---|
 | `src/api/koa_api.ts` | The one API client the UI uses (`KoaApi`). Picks the HTTP or mock implementation. |
-| `src/api/types.ts` | Request and response shapes of the koa routes and Socket.IO events. |
+| `src/api/types.ts` | Request and response shapes of the koa routes and Socket.IO events, and `normalize_header_row`. |
 | `src/api/http.ts` | `fetch` wrapper: session cookie, JSON, Flask `abort()` messages as `ApiError`. |
 | `src/api/mock/` | Mock backend: fake frame generator, localStorage comments table, fake watchdog. |
 | `src/instruments.ts` | Columns shown for each instrument (koa.headers keywords). |
@@ -46,16 +46,22 @@ UT), `darkState` (0/1).
 | Program list, observer name | `request_session_data` (Socket.IO) |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
 
+`koa.headers` rows come back as `{koaid, header}`: `koaid` has no `.fits`
+(`DE.20250827.60475.11`) and `header` is JSON mapping each uppercase FITS keyword to
+`{value, comment}`. `normalize_header_row` flattens a row to `{koaid, ra, date_obs, ...}` and
+adds `utdatetime` (from `DATE-OBS` + `UT`, else `MJD-OBS`) for sorting. The `koaid` column
+value is the row id and the key comments are saved under.
+
 The Socket.IO parts are only mocked so far: the HTTP client returns an empty program list
 (type the semid, or pass `?semid=`) and has no live updates (use the refresh button).
 Wiring them needs `socket.io-client` with path `observing/koa/socket.io`.
 
 ## Adding or changing an instrument's columns
 
-Edit `INSTRUMENTS` in `src/instruments.ts`. Use the `DBKeyword` from the instrument's
-[KOA keyword table](https://github.com/KeckObservatoryArchive/KeywordTables), lowercased
-(the client lowercases header names on receipt, so `DATE-OBS` is `date_obs`, FITS `RA` is
-`cra`). Keep it to 12 columns or fewer. An instrument without an entry gets
+Edit `INSTRUMENTS` in `src/instruments.ts`. Use the FITS keyword (the `FITSKeyword`
+column of the instrument's
+[KOA keyword table](https://github.com/KeckObservatoryArchive/KeywordTables)), lowercased
+with `-` as `_`: `DATE-OBS` is `date_obs`, `RA` is `ra`. Keep it to 12 columns or fewer. An instrument without an entry gets
 `DEFAULT_COLUMNS`. KOAID and UT date/time are hidden columns any table can show from
 the Columns menu.
 

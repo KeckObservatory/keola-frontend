@@ -1,11 +1,12 @@
 // Which koa.headers keywords each instrument's table shows, and in what order.
 // Keywords, descriptions and units come from the KOA keyword tables
-// (https://github.com/KeckObservatoryArchive/KeywordTables, KOA_<INSTR>_Keyword_Table.txt),
-// using the DBKeyword column lowercased: FITS RA/DEC are stored as cra/cdec, DATE-OBS as date_obs.
+// (https://github.com/KeckObservatoryArchive/KeywordTables, KOA_<INSTR>_Keyword_Table.txt).
+// A keyword here is the FITS keyword (the FITSKeyword column, which is what koa.headers'
+// JSON header column is keyed by) lowercased with "-" as "_": DATE-OBS is date_obs.
 // Keep each list to 12 columns or fewer; the comment column is added after them.
 
 export interface KeywordColumn {
-  keyword: string        // lowercased DBKeyword
+  keyword: string        // FITS keyword, lowercased, '-' as '_'
   header: string         // column heading
   description: string    // tooltip, from the keyword table
   type: 'string' | 'number'

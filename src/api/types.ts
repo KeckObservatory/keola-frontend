@@ -1,15 +1,35 @@
 // Shapes of the observing/koa API (OperationAPIs/observing/koa_blueprint.py).
 
-export type HeaderValue = string | number | null
+import dayjs from '../dayjs_setup.ts'
+
+export type HeaderValue = string | number | boolean | null
+
+/** One FITS card as koa.headers stores it: {"value": 67.379, "comment": "..."} */
+export interface KoaHeaderCard {
+  value: HeaderValue
+  comment?: string
+}
 
 /**
- * One row of koa.headers. The table's column names are the DBKeyword column of the
- * KOA keyword tables (KOAID, DATE_OBS, CRA, ...). The client lowercases every key on
- * receipt (see normalize_header_row) so the code never depends on the column case.
+ * One row of koa.headers as the backend returns it. The table has a koaid column (no
+ * ".fits": DE.20250827.60475.11) and a JSON header column mapping each FITS keyword,
+ * uppercase as it appears in the file (RA, DATE-OBS, MJD-OBS, ...), to its card. pymysql
+ * may hand the JSON column back as a string, so both forms are accepted.
+ */
+export interface KoaHeadersRow {
+  koaid: string
+  header: string | Record<string, KoaHeaderCard>
+  [column: string]: unknown
+}
+
+/**
+ * A frame as the UI uses it: koaid plus every header value, keyed by the FITS keyword
+ * lowercased with "-" as "_" (DATE-OBS is date_obs). See normalize_header_row.
  */
 export interface HeaderRow {
   koaid: string
-  [keyword: string]: HeaderValue
+  utdatetime?: string // YYYY-MM-DD HH:mm:ss, derived from DATE-OBS and UT for sorting
+  [keyword: string]: HeaderValue | undefined
 }
 
 /** One row of koa.comments (koa_comments.sql). One comment per koaid. */
@@ -53,7 +73,7 @@ export interface MetadataEvent {
   utdate: string
   telnr?: number | string
   instrument?: string
-  headers: HeaderRow[]
+  headers: KoaHeadersRow[]
 }
 
 export interface StatusResponse {
@@ -61,7 +81,7 @@ export interface StatusResponse {
 }
 
 export interface CurrentFramesResponse extends StatusResponse {
-  current_frames: HeaderRow[]
+  current_frames: KoaHeadersRow[]
 }
 
 export interface CommentsResponse extends StatusResponse {
@@ -76,10 +96,41 @@ export class ApiError extends Error {
   }
 }
 
-export const normalize_header_row = (row: Record<string, unknown>): HeaderRow => {
-  const out: Record<string, HeaderValue> = {}
-  Object.entries(row).forEach(([key, value]) => {
-    out[key.toLowerCase().replace(/-/g, '_')] = value as HeaderValue
+const parse_header = (header: KoaHeadersRow['header']): Record<string, KoaHeaderCard> => {
+  if (typeof header !== 'string') return header ?? {}
+  try {
+    return JSON.parse(header)
+  } catch (e) {
+    console.error('could not parse a koa.headers header column', e)
+    return {}
+  }
+}
+
+const keyword_key = (keyword: string) => keyword.toLowerCase().replace(/-/g, '_')
+
+const derive_utdatetime = (row: HeaderRow): string | undefined => {
+  if (typeof row.date_obs === 'string' && typeof row.ut === 'string') {
+    // UT can carry fractional seconds (16:47:55.11); keep it to whole seconds
+    const t = dayjs.utc(`${row.date_obs.slice(0, 10)} ${row.ut.slice(0, 8)}`, 'YYYY-MM-DD HH:mm:ss', true)
+    if (t.isValid()) return t.format('YYYY-MM-DD HH:mm:ss')
+  }
+  const mjd = Number(row.mjd_obs ?? row.mjd)
+  if (Number.isFinite(mjd) && mjd > 0) {
+    // MJD 40587 is 1970-01-01
+    return dayjs.utc((mjd - 40587) * 86400000).format('YYYY-MM-DD HH:mm:ss')
+  }
+  return undefined
+}
+
+/** Flattens a koa.headers row into a HeaderRow: {koaid, ra: '04:29:31.10', date_obs: ..., ...}. */
+export const normalize_header_row = (raw: KoaHeadersRow): HeaderRow => {
+  const out: HeaderRow = { koaid: raw.koaid }
+  Object.entries(parse_header(raw.header)).forEach(([keyword, card]) => {
+    const isCard = card !== null && typeof card === 'object' && 'value' in card
+    out[keyword_key(keyword)] = isCard ? card.value : (card as unknown as HeaderValue)
   })
-  return out as HeaderRow
+  // the table's koaid column is the id; fall back to the KOAID card without ".fits"
+  out.koaid = raw.koaid || String(out.koaid ?? '').replace(/\.fits$/, '')
+  out.utdatetime = derive_utdatetime(out)
+  return out
 }

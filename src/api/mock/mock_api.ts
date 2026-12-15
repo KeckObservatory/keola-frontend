@@ -4,8 +4,8 @@
 import dayjs from '../../dayjs_setup.ts'
 import { config } from '../../config.ts'
 import { INSTRUMENTS } from '../../instruments.ts'
-import { HeaderRow, KoaComment, MetadataEvent, SessionData, SetCommentRequest, ApiError } from '../types.ts'
-import type { KoaApi } from '../koa_api.ts'
+import { KoaHeadersRow, KoaComment, MetadataEvent, SessionData, SetCommentRequest, ApiError } from '../types.ts'
+import type { KoaBackend } from '../koa_api.ts'
 import { generate_night, MOCK_INSTRUMENTS } from './mock_frames.ts'
 import { get_cursor, select_comments, set_cursor, upsert_comments } from './mock_store.ts'
 
@@ -31,8 +31,8 @@ const mock_schedule = (): Record<string, string[]> => {
 
 const today_utdate = () => dayjs.utc().format('YYYYMMDD')
 
-const nights = new Map<string, HeaderRow[]>()
-const night_frames = (semid: string, utdate: string, instrument: string): HeaderRow[] => {
+const nights = new Map<string, KoaHeadersRow[]>()
+const night_frames = (semid: string, utdate: string, instrument: string): KoaHeadersRow[] => {
   const key = `${semid}|${utdate}|${instrument}`
   if (!nights.has(key)) nights.set(key, generate_night(semid, utdate, instrument))
   return nights.get(key)!
@@ -64,7 +64,7 @@ const require_fields = (fields: Record<string, unknown>) => {
   }
 }
 
-export const mock_api: KoaApi = {
+export const mock_api: KoaBackend = {
   live_updates: true,
 
   async get_session_data(): Promise<SessionData> {
@@ -78,7 +78,7 @@ export const mock_api: KoaApi = {
     }
   },
 
-  async get_current_frames(semid, utdate, instrument): Promise<HeaderRow[]> {
+  async get_current_frames(semid, utdate, instrument): Promise<KoaHeadersRow[]> {
     require_fields({ semid, utdate, instrument })
     await latency()
     if (!INSTRUMENTS[instrument]) throw new ApiError(400, `unknown instrument '${instrument}'`)

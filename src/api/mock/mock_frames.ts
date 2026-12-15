@@ -1,8 +1,9 @@
-// Fake koa.headers rows. A night is generated from a seed made of semid, UT date and
+// Fake koa.headers rows, shaped like the real table: a koaid column (no ".fits") and a
+// header column holding {FITS keyword: {value, comment}} as JSON. A night is generated from a seed made of semid, UT date and
 // instrument, so the same night always gives the same frames (and comments saved
 // against their koaids keep matching up after a reload).
 import dayjs from '../../dayjs_setup.ts'
-import { HeaderRow } from '../types.ts'
+import { HeaderValue, KoaHeaderCard, KoaHeadersRow } from '../types.ts'
 
 type Rng = () => number
 
@@ -200,15 +201,27 @@ const PLANS: Record<string, InstrumentPlan> = {
 
 export const MOCK_INSTRUMENTS = Object.keys(PLANS)
 
+// Comments KOA puts on the cards it adds, as seen in koa.headers
+const KOA_COMMENTS: Record<string, string> = {
+  KOAID: 'KOA: Data file name',
+  OFNAME: 'KOA: Original file name',
+  PROGID: 'KOA: Program ID',
+  UT: 'KOA: Observing time',
+  KOAIMTYP: 'KOA: Image type',
+  ELAPTIME: 'KOA: Total integration time',
+  FILTER: 'KOA: Filter name',
+  OBSMODE: 'KOA: Observing mode',
+}
+
 /** Every fake frame for one program on one UT night, in time order. */
-export const generate_night = (semid: string, utdate: string, instrument: string): HeaderRow[] => {
+export const generate_night = (semid: string, utdate: string, instrument: string): KoaHeadersRow[] => {
   const plan = PLANS[instrument]
   if (!plan) return []
   const rng = make_rng(hash_string(`${semid}|${utdate}|${instrument}`))
   const night = dayjs.utc(utdate, 'YYYYMMDD')
   const yymmdd = night.format('YYMMDD')
 
-  const frames: HeaderRow[] = []
+  const frames: KoaHeadersRow[] = []
   let frameno = int_between(rng, 1, 40)
   let clock = night.add(2, 'hour').add(int_between(rng, 0, 30), 'minute')  // afternoon calibrations, ~16:00 HST
   const endOfNight = night.add(15, 'hour').add(45, 'minute')               // ~05:45 HST
@@ -222,26 +235,31 @@ export const generate_night = (semid: string, utdate: string, instrument: string
     const decForAirmass = target?.dec_deg ?? KECK_LAT
     const sod = clock.hour() * 3600 + clock.minute() * 60 + clock.second()
     const ut = `${clock.format('HH:mm:ss')}.${String(Math.floor(rng() * 100)).padStart(2, '0')}`
-    const row: HeaderRow = {
-      koaid: `${plan.prefix}.${utdate}.${String(sod).padStart(5, '0')}.${ut.slice(-2)}.fits`,
-      instrume: instrument,
-      semid,
-      progid: semid.split('_').slice(1).join('_'),
-      ofname: plan.ofname(frameno, yymmdd, exp.settings),
-      frameno,
-      date_obs: clock.format('YYYY-MM-DD'),
-      ut,
-      utdatetime: clock.format('YYYY-MM-DD HH:mm:ss'),
-      targname,
-      object: isCal ? exp.kind : targname,
-      koaimtyp: exp.kind === 'standard' ? 'object' : exp.kind,
-      airmass: isCal ? 1.0 : airmass_for(decForAirmass, hourAngle),
-      cra: target ? sexagesimal(target.ra_deg, true) : null,
-      cdec: target ? sexagesimal(target.dec_deg, false) : null,
-      exptime: exp.exptime,
-      elaptime: exp.exptime,
-      ...exp.settings,
+    const koaid = `${plan.prefix}.${utdate}.${String(sod).padStart(5, '0')}.${ut.slice(-2)}`
+    const values: Record<string, HeaderValue> = {
+      KOAID: `${koaid}.fits`,
+      INSTRUME: instrument,
+      SEMID: semid,
+      PROGID: semid.split('_').slice(1).join('_'),
+      OFNAME: plan.ofname(frameno, yymmdd, exp.settings),
+      FRAMENO: frameno,
+      'DATE-OBS': clock.format('YYYY-MM-DD'),
+      UT: ut,
+      TARGNAME: targname,
+      OBJECT: isCal ? exp.kind : targname,
+      KOAIMTYP: exp.kind === 'standard' ? 'object' : exp.kind,
+      AIRMASS: isCal ? 1.0 : airmass_for(decForAirmass, hourAngle),
+      RA: target ? sexagesimal(target.ra_deg, true) : '00:00:00.00',
+      DEC: target ? sexagesimal(target.dec_deg, false) : '+00:00:00.0',
+      EXPTIME: exp.exptime,
+      ELAPTIME: exp.exptime,
+      ...Object.fromEntries(Object.entries(exp.settings).map(([k, v]) => [k.toUpperCase(), v])),
     }
+    const header: Record<string, KoaHeaderCard> = Object.fromEntries(Object.entries(values).map(
+      ([keyword, value]) => [keyword, { value, comment: KOA_COMMENTS[keyword] ?? '' }],
+    ))
+    // pymysql returns the JSON column as a string
+    const row: KoaHeadersRow = { koaid, header: JSON.stringify(header) }
     frames.push(row)
     frameno += 1
     clock = clock.add(Math.max(1, Math.round(exp.exptime + plan.overhead_s * (0.8 + rng() * 0.4))), 'second')

@@ -1,6 +1,6 @@
 import React from 'react'
-import { koa_api } from '../api/koa_api.ts'
-import { HeaderRow, KoaComment, MetadataEvent } from '../api/types.ts'
+import { FramesEvent, koa_api } from '../api/koa_api.ts'
+import { HeaderRow, KoaComment } from '../api/types.ts'
 
 export interface NightLog {
   /** frames per instrument, in the order the backend returned them */
@@ -16,7 +16,7 @@ export interface NightLog {
   saveComment: (instrument: string, koaids: string[], comment: string) => Promise<void>
 }
 
-const instrument_of_event = (event: MetadataEvent, known: string[]): string | undefined => {
+const instrument_of_event = (event: FramesEvent, known: string[]): string | undefined => {
   if (event.instrument) return event.instrument
   const fromHeader = event.headers[0]?.instrume
   if (typeof fromHeader === 'string') {

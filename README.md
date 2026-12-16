@@ -57,9 +57,9 @@ default today UT, so a link can open a past night), `darkState` (0/1).
 | Edit a comment, or comment on selected rows | `POST /setComment` `{comment, obsid, koaids[], instrument, semid, utdate}`. `obsid` is the author and must be the logged-in observer (403 otherwise) |
 | Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
-| Open a night's log | `GET /getNightComments?semid&utdate` → `{status, night_comments: [...]}` |
-| Add to the night log | `POST /addNightComment` `{semid, utdate, comment}` → `{status, night_comment}` |
-| Edit / delete your entry | `POST /updateNightComment` `{id, comment}`, `POST /deleteNightComment` `{id}` |
+| Open a night's log | `GET /getNightComments?semid&utdate&instrument` → `{status, night_comments: [...]}` |
+| Add to the night log | `POST /addNightComment` `{semid, utdate, instrument, comment}` → `{status, night_comment}` |
+| Edit / delete your entry | `POST /updateNightComment` `{id, instrument, comment}`, `POST /deleteNightComment` `{id, instrument}`. In all four night log calls `instrument` only picks the telescope's KOA database (koak1 or koak2); the page sends the night's first scheduled instrument, and has no night log when the program isn't on the schedule |
 
 The tables are in OperationAPIs: `observing/koa_comments.sql` (`koa.comments`, with an
 `obsid` author column) and `observing/koa_night_comments.sql` (`koa.night_comments`). A night

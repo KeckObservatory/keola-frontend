@@ -107,6 +107,11 @@ const require_fields = (fields: Record<string, unknown>) => {
   }
 }
 
+/** Like the backend (instrument_telnr): an instrument on neither telescope is a 400. */
+const require_known_instrument = (instrument: string) => {
+  if (!INSTRUMENTS[instrument]) throw new ApiError(400, `unknown instrument '${instrument}'`)
+}
+
 export const mock_api: KoaBackend = {
   live_updates: true,
 
@@ -191,15 +196,17 @@ export const mock_api: KoaBackend = {
     return () => clearInterval(timer)
   },
 
-  async get_night_comments(semid, utdate): Promise<NightComment[]> {
-    require_fields({ semid, utdate })
+  async get_night_comments(semid, utdate, instrument): Promise<NightComment[]> {
+    require_fields({ semid, utdate, instrument })
+    require_known_instrument(instrument)
     await latency()
     seed_night_log(semid, utdate)
     return select_night_comments(semid, utdate)
   },
 
-  async add_night_comment(semid, utdate, comment): Promise<NightComment> {
-    require_fields({ semid, utdate, comment: comment?.trim() })
+  async add_night_comment(semid, utdate, instrument, comment): Promise<NightComment> {
+    require_fields({ semid, utdate, instrument, comment: comment?.trim() })
+    require_known_instrument(instrument)
     await latency()
     return insert_night_comment({
       semid, utdate, obsid: MOCK_OBSERVER.obsid, author: MOCK_OBSERVER.name,
@@ -207,15 +214,17 @@ export const mock_api: KoaBackend = {
     })
   },
 
-  async update_night_comment(id, comment): Promise<NightComment> {
-    require_fields({ id, comment: comment?.trim() })
+  async update_night_comment(id, instrument, comment): Promise<NightComment> {
+    require_fields({ id, instrument, comment: comment?.trim() })
+    require_known_instrument(instrument)
     await latency()
     own_night_comment(id)
     return update_night_comment_row(id, comment.trim())!
   },
 
-  async delete_night_comment(id): Promise<void> {
-    require_fields({ id })
+  async delete_night_comment(id, instrument): Promise<void> {
+    require_fields({ id, instrument })
+    require_known_instrument(instrument)
     await latency()
     own_night_comment(id)
     delete_night_comment_row(id)

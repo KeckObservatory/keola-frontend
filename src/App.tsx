@@ -64,7 +64,11 @@ function App() {
 
   // wait for the schedule, so a new night isn't first loaded with the previous night's instruments
   const log = useNightLog(semid, utdate, night.ready ? instruments : [], session?.obsid)
-  const nightComments = useNightComments(semid, utdate)
+  // The night log's instrument only picks the telescope's KOA database. A telescope runs one
+  // program at a time, so the night's instruments share a telescope; if not, the first one
+  // (in schedule order) is used.
+  const logInstrument = night.ready ? instruments[0] : undefined
+  const nightComments = useNightComments(semid, utdate, logInstrument)
   const refresh = () => { log.reload(); nightComments.reload() }
 
   const onError = React.useCallback((message: string) => setSnackbar({ message, severity: 'error' }), [])
@@ -113,7 +117,7 @@ function App() {
             <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
           )}
 
-          {semid && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}
+          {semid && logInstrument && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}
 
           {semid && !notScheduled && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
 

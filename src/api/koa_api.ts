@@ -38,14 +38,16 @@ export interface KoaApi {
   set_comment(req: SetCommentRequest): Promise<void>
   /** join_semid_room + receive_metadata_event (Socket.IO). Returns the unsubscribe function. */
   subscribe_night(semid: string, utdate: string, on_event: (event: FramesEvent) => void): () => void
+  // The night log calls take an instrument only to pick the telescope's KOA database
+  // (koak1 or koak2) that koa.night_comments lives in: any of the night's instruments works.
   /** GET /getNightComments: the night's log entries, oldest first */
-  get_night_comments(semid: string, utdate: string): Promise<NightComment[]>
+  get_night_comments(semid: string, utdate: string, instrument: string): Promise<NightComment[]>
   /** POST /addNightComment */
-  add_night_comment(semid: string, utdate: string, comment: string): Promise<NightComment>
+  add_night_comment(semid: string, utdate: string, instrument: string, comment: string): Promise<NightComment>
   /** POST /updateNightComment: only the author may edit */
-  update_night_comment(id: number, comment: string): Promise<NightComment>
+  update_night_comment(id: number, instrument: string, comment: string): Promise<NightComment>
   /** POST /deleteNightComment: only the author may delete */
-  delete_night_comment(id: number): Promise<void>
+  delete_night_comment(id: number, instrument: string): Promise<void>
 }
 
 /** What the HTTP client and the mock implement: koa.headers rows exactly as the backend sends them. */
@@ -98,21 +100,21 @@ const http_api: KoaBackend = {
     return () => { }
   },
 
-  async get_night_comments(semid, utdate) {
-    const resp = await get<NightCommentsResponse>('/getNightComments', { semid, utdate })
+  async get_night_comments(semid, utdate, instrument) {
+    const resp = await get<NightCommentsResponse>('/getNightComments', { semid, utdate, instrument })
     return resp.night_comments ?? []
   },
 
-  async add_night_comment(semid, utdate, comment) {
-    return (await post<NightCommentResponse>('/addNightComment', { semid, utdate, comment })).night_comment
+  async add_night_comment(semid, utdate, instrument, comment) {
+    return (await post<NightCommentResponse>('/addNightComment', { semid, utdate, instrument, comment })).night_comment
   },
 
-  async update_night_comment(id, comment) {
-    return (await post<NightCommentResponse>('/updateNightComment', { id, comment })).night_comment
+  async update_night_comment(id, instrument, comment) {
+    return (await post<NightCommentResponse>('/updateNightComment', { id, instrument, comment })).night_comment
   },
 
-  async delete_night_comment(id) {
-    await post<StatusResponse>('/deleteNightComment', { id })
+  async delete_night_comment(id, instrument) {
+    await post<StatusResponse>('/deleteNightComment', { id, instrument })
   },
 }
 
@@ -123,10 +125,10 @@ export const koa_api: KoaApi = {
   get_session_data: () => backend.get_session_data(),
   get_comments: (semid, utdate, instrument) => backend.get_comments(semid, utdate, instrument),
   set_comment: (req) => backend.set_comment(req),
-  get_night_comments: (semid, utdate) => backend.get_night_comments(semid, utdate),
-  add_night_comment: (semid, utdate, comment) => backend.add_night_comment(semid, utdate, comment),
-  update_night_comment: (id, comment) => backend.update_night_comment(id, comment),
-  delete_night_comment: (id) => backend.delete_night_comment(id),
+  get_night_comments: (semid, utdate, instrument) => backend.get_night_comments(semid, utdate, instrument),
+  add_night_comment: (semid, utdate, instrument, comment) => backend.add_night_comment(semid, utdate, instrument, comment),
+  update_night_comment: (id, instrument, comment) => backend.update_night_comment(id, instrument, comment),
+  delete_night_comment: (id, instrument) => backend.delete_night_comment(id, instrument),
   get_frames: async (semid, utdate, instrument, keywords) =>
     (await backend.get_frames(semid, utdate, instrument, keywords)).map(normalize_header_row),
   get_night_instruments: async (semid, utdate) => {

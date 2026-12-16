@@ -32,7 +32,7 @@ night log are shown, but only tonight's (the live night's) can be commented on, 
 edited or deleted.
 
 **Private comments.** Frame comments and night log entries can be private: only their author
-and admins see them (the backend leaves others' private comments out of `getComments` and
+and admins (for now, Keck staff: an `@keck.hawaii.edu` email) see them (the backend leaves others' private comments out of `getComments` and
 `getNightComments`). Each observer has their own comment on a frame. The table's **Your
 comment** column is yours, with a lock button to make it private; **Other comments** shows
 everyone else's you can see, and only appears when a frame has some; hover it to see who

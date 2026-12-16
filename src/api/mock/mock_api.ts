@@ -3,8 +3,10 @@
 // receive_metadata_event for tonight's frames as they are "taken".
 import dayjs from '../../dayjs_setup.ts'
 import { config } from '../../config.ts'
-import { INSTRUMENTS } from '../../instruments.ts'
-import { KoaHeadersRow, KoaComment, MetadataEvent, NightComment, SessionData, SetCommentRequest, ApiError } from '../types.ts'
+import { INSTRUMENTS, base_instrument } from '../../instruments.ts'
+import {
+  KoaHeadersRow, KoaComment, MetadataEvent, NightComment, SessionData, SetCommentRequest, TelScheduleEntry, ApiError,
+} from '../types.ts'
 import type { KoaBackend } from '../koa_api.ts'
 import { generate_night } from './mock_frames.ts'
 import {
@@ -22,17 +24,26 @@ export const semester_for = (date: dayjs.Dayjs): string => {
   return `${month === 1 ? date.year() - 1 : date.year()}B`
 }
 
-// The fake programs and their instruments. Every night has all of them.
-const mock_schedule = (): Record<string, string[]> => {
-  const sem = semester_for(dayjs.utc())
+const today_utdate = () => dayjs.utc().format('YYYYMMDD')
+
+/**
+ * The fake telescope schedule for the HST night before a UT date: semid → scheduled
+ * instrument names (as telSchedule spells them). K123 and ENG are on every night; U045 is
+ * off every third night, so some past nights show a program that wasn't scheduled.
+ */
+const mock_night_schedule = (utdate: string): Record<string, string[]> => {
+  const night = dayjs.utc(utdate, 'YYYYMMDD').subtract(1, 'day')
+  const sem = semester_for(night)
   return {
-    [`${sem}_K123`]: ['HIRES', 'MOSFIRE'],
-    [`${sem}_U045`]: ['NIRES', 'KCWI'],
-    [`${sem}_ENG`]: ['NIRC2'],
+    [`${sem}_K123`]: ['HIRESr', 'MOSFIRE'],
+    ...(night.date() % 3 === 0 ? {} : { [`${sem}_U045`]: ['NIRES', 'KCWI'] }),
+    [`${sem}_ENG`]: ['NIRC2-NGS'],
   }
 }
 
-const today_utdate = () => dayjs.utc().format('YYYYMMDD')
+/** A program's instruments on a night, as base names. */
+const mock_instruments = (semid: string, utdate: string): string[] =>
+  (mock_night_schedule(utdate)[semid] ?? []).map(base_instrument)
 
 // The mock's logged-in observer, and someone else whose entries can't be edited
 const MOCK_OBSERVER = { obsid: 4242, name: 'Mock Observer' }
@@ -63,10 +74,9 @@ const night_frames = (semid: string, utdate: string, instrument: string): KoaHea
   return nights.get(key)!
 }
 
-const is_scheduled = (semid: string, instrument: string) =>
-  (mock_schedule()[semid] ?? []).includes(instrument)
+const is_scheduled = (semid: string, utdate: string, instrument: string) =>
+  mock_instruments(semid, utdate).includes(instrument)
 
-/** How many of the night's frames exist so far: all of a past night, none of a future one. */
 /** What the backend sends when asked for keywords: {KEYWORD: value}, null when the frame lacks it. */
 const only_keywords = (row: KoaHeadersRow, keywords: string[]): KoaHeadersRow => {
   const cards = (typeof row.header === 'string' ? JSON.parse(row.header) : row.header) as Record<string, { value?: unknown }>
@@ -74,6 +84,7 @@ const only_keywords = (row: KoaHeadersRow, keywords: string[]): KoaHeadersRow =>
   return { ...row, header: JSON.stringify(header) }
 }
 
+/** How many of the night's frames exist so far: all of a past night, none of a future one. */
 const released_count = (semid: string, utdate: string, instrument: string): number => {
   const all = night_frames(semid, utdate, instrument)
   const today = today_utdate()
@@ -101,22 +112,23 @@ export const mock_api: KoaBackend = {
 
   async get_session_data(): Promise<SessionData> {
     await latency()
-    const schedule = mock_schedule()
+    const semids = Object.keys(mock_night_schedule(today_utdate()))
+    const programs = semids.map((semid) => ({ semid, instruments: mock_instruments(semid, today_utdate()) }))
     return {
       name: MOCK_OBSERVER.name,
       obsid: MOCK_OBSERVER.obsid,
-      semids: Object.keys(schedule),
-      programs: Object.entries(schedule).map(([semid, instruments]) => ({ semid, instruments })),
+      semids,
+      programs,
       date: dayjs.utc().subtract(1, 'day').format('YYYY-MM-DD'),
-      instruments: [...new Set(Object.values(schedule).flat())],
+      instruments: [...new Set(programs.flatMap((p) => p.instruments))],
     }
   },
 
-  async get_current_frames(semid, utdate, instrument, keywords): Promise<KoaHeadersRow[]> {
+  async get_frames(semid, utdate, instrument, keywords): Promise<KoaHeadersRow[]> {
     require_fields({ semid, utdate, instrument })
     await latency()
     if (!INSTRUMENTS[instrument]) throw new ApiError(400, `unknown instrument '${instrument}'`)
-    if (!is_scheduled(semid, instrument)) return []
+    if (!is_scheduled(semid, utdate, instrument)) return []
     const rows = night_frames(semid, utdate, instrument).slice(0, released_count(semid, utdate, instrument))
     return keywords?.length ? rows.map((row) => only_keywords(row, keywords)) : rows
   },
@@ -139,11 +151,26 @@ export const mock_api: KoaBackend = {
     upsert_comments(req)
   },
 
+  async get_schedule(hstdate, projcode): Promise<TelScheduleEntry[]> {
+    await latency()
+    const utdate = dayjs.utc(hstdate, 'YYYY-MM-DD').add(1, 'day').format('YYYYMMDD')
+    return Object.entries(mock_night_schedule(utdate))
+      .filter(([semid]) => semid.split('_').slice(1).join('_') === projcode)
+      .flatMap(([semid, instruments]) => instruments.map((Instrument) => ({
+        Date: hstdate,
+        TelNr: INSTRUMENTS[base_instrument(Instrument)]?.telnr ?? 1,
+        Semester: semid.split('_')[0],
+        ProjCode: projcode,
+        Instrument,
+        ObsType: 'Classical',
+      })))
+  },
+
   subscribe_night(semid, utdate, on_event) {
     // The watchdog only sends frames for tonight.
     const timer = setInterval(() => {
       if (utdate !== today_utdate()) return
-      ;(mock_schedule()[semid] ?? []).forEach((instrument) => {
+      mock_instruments(semid, utdate).forEach((instrument) => {
         if (Math.random() < 0.4) return
         const all = night_frames(semid, utdate, instrument)
         const cursor = released_count(semid, utdate, instrument)

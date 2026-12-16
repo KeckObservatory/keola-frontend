@@ -130,15 +130,25 @@ interface Props {
   utdate: string // UT date YYYYMMDD
   /** The logged-in observer; entries by anyone else are read-only. */
   obsid?: number
+  /** a past night: the log is shown but nothing can be added, edited or deleted */
+  readOnly: boolean
   onError: (message: string) => void
 }
 
 /** The running log of comments on the whole program-night. */
-export function NightLog({ log, utdate, obsid, onError }: Props) {
+export function NightLog({ log, utdate, obsid, readOnly, onError }: Props) {
   const [draft, setDraft] = React.useState('')
   const [adding, setAdding] = React.useState(false)
   const [toDelete, setToDelete] = React.useState<NightComment>()
   const listRef = React.useRef<HTMLDivElement>(null)
+
+  // Leaving tonight drops an unsent draft and closes the delete dialog.
+  React.useEffect(() => {
+    if (readOnly) {
+      setDraft('')
+      setToDelete(undefined)
+    }
+  }, [readOnly])
 
   // Keep the newest entry in view
   React.useEffect(() => {
@@ -182,7 +192,7 @@ export function NightLog({ log, utdate, obsid, onError }: Props) {
       <Box ref={listRef} sx={{ maxHeight: 320, overflowY: 'auto', mt: 1 }}>
         {log.entries.length === 0 && !log.loading && !log.error && (
           <Typography variant="body2" color="text.secondary" sx={{ px: 0.5, py: 1 }}>
-            Nothing logged for this night yet.
+            {readOnly ? 'Nothing was logged for this night.' : 'Nothing logged for this night yet.'}
           </Typography>
         )}
         {log.entries.map((entry, i) => (
@@ -191,7 +201,7 @@ export function NightLog({ log, utdate, obsid, onError }: Props) {
             <NightLogEntry
               entry={entry}
               utdate={utdate}
-              mine={obsid !== undefined && entry.obsid === obsid}
+              mine={!readOnly && obsid !== undefined && entry.obsid === obsid}
               onUpdate={log.update}
               onDelete={setToDelete}
               onError={onError}
@@ -200,23 +210,29 @@ export function NightLog({ log, utdate, obsid, onError }: Props) {
         ))}
       </Box>
 
-      <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
-        <TextField
-          multiline
-          fullWidth
-          size="small"
-          minRows={1}
-          maxRows={6}
-          placeholder="Add to the night log…  (Ctrl+Enter to add)"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => submit_keys(e, add)}
-          inputProps={{ 'aria-label': 'new night comment' }}
-        />
-        <Button variant="contained" onClick={add} disabled={adding || !draft.trim()} sx={{ flexShrink: 0, height: 40 }}>
-          Add
-        </Button>
-      </Stack>
+      {readOnly ? (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 0.5, mt: 1 }}>
+          Only tonight's log can be added to.
+        </Typography>
+      ) : (
+        <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1 }}>
+          <TextField
+            multiline
+            fullWidth
+            size="small"
+            minRows={1}
+            maxRows={6}
+            placeholder="Add to the night log…  (Ctrl+Enter to add)"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => submit_keys(e, add)}
+            inputProps={{ 'aria-label': 'new night comment' }}
+          />
+          <Button variant="contained" onClick={add} disabled={adding || !draft.trim()} sx={{ flexShrink: 0, height: 40 }}>
+            Add
+          </Button>
+        </Stack>
+      )}
 
       <Dialog open={!!toDelete} onClose={() => setToDelete(undefined)}>
         <DialogTitle>Delete this night comment?</DialogTitle>

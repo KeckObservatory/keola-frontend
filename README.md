@@ -25,8 +25,14 @@ The page shows tonight. Choose a program from the "Your Semid" pulldown (your pr
 the session, each with its instruments); the first is opened. You can also type a semid
 that isn't listed.
 
+To look at a past night, pick its UT date (the HST night is shown under it) and type or
+pick the semid: the semid list only offers tonight's programs, and the date doesn't change
+it. **Tonight** goes back. Past nights are read-only: their frames, frame comments and
+night log are shown, but only tonight's (the live night's) can be commented on, added to,
+edited or deleted.
+
 URL parameters: `semid` (e.g. `2026B_K123`), `utdate` (UT date `YYYYMMDD` of the night,
-default today UT; there's no date picker, so this is how a link opens an earlier night), `darkState` (0/1).
+default today UT, so a link can open a past night), `darkState` (0/1).
 
 ## Layout
 
@@ -46,7 +52,8 @@ default today UT; there's no date picker, so this is how a link opens an earlier
 
 | UI action | Call |
 |---|---|
-| Open a night | `GET /getCurrentFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
+| Which instruments a night has | `GET /schedule/getSchedule?date=<HST night>&projcode=<semid's project code>` (the schedule service, `VITE_SCHEDULE_API_BASE`). Entries from the semid's semester give the instruments, as base names (`HIRESr` → `HIRES`). Tonight, the session's instruments stand in if the schedule has none |
+| Open a night | `GET /getFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
 | Edit a comment, or comment on selected rows | `POST /setComment` `{comment, obsid, koaids[], instrument, semid, utdate}`. `obsid` is the author and must be the logged-in observer (403 otherwise) |
 | Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
@@ -87,7 +94,9 @@ and a program for it in `mock_schedule()` in `src/api/mock/mock_api.ts`.
 
 ## Mock details
 
-- Programs: `<semester>_K123` (HIRES, MOSFIRE), `<semester>_U045` (NIRES, KCWI), `<semester>_ENG` (NIRC2), on every night.
+- Schedule: `<semester>_K123` (HIRESr, MOSFIRE) and `<semester>_ENG` (NIRC2-NGS) every night,
+  `<semester>_U045` (NIRES, KCWI) every night but each third HST date (3rd, 6th, ...), where
+  the semester is the night's.
 - Each night is generated from a seed of semid, UT date and instrument, so it is the same
   every time and comments stay attached to their koaids.
 - Past nights are complete, future nights are empty. Tonight (today's UT date) starts 60%

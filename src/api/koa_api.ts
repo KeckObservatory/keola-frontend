@@ -1,13 +1,14 @@
 // Client for the observing/koa routes. Components import `koa_api`; whether it talks to
 // the backend or to the mock is decided once, by VITE_USE_MOCK (config.use_mock).
 import { config } from '../config.ts'
-import { INSTRUMENTS } from '../instruments.ts'
+import dayjs from '../dayjs_setup.ts'
+import { INSTRUMENTS, base_instrument } from '../instruments.ts'
 import { get, post } from './http.ts'
 import { mock_api } from './mock/mock_api.ts'
 import {
-  CommentsResponse, CurrentFramesResponse, HeaderRow, KoaComment, KoaHeadersRow, MetadataEvent,
+  ApiError, CommentsResponse, FramesResponse, HeaderRow, KoaComment, KoaHeadersRow, MetadataEvent,
   NightComment, NightCommentResponse, NightCommentsResponse,
-  SessionData, SetCommentRequest, StatusResponse, normalize_header_row,
+  SessionData, SetCommentRequest, StatusResponse, TelScheduleEntry, normalize_header_row,
 } from './types.ts'
 
 /** A frame-carrying event after its koa.headers rows have been flattened. */
@@ -21,10 +22,16 @@ export interface KoaApi {
   /** request_session_data (Socket.IO): observer name, their semids and instruments, tonight's HST date */
   get_session_data(): Promise<SessionData>
   /**
-   * GET /getCurrentFrames: koa.headers rows for a program's UT night on one instrument.
+   * GET /getFrames: koa.headers rows for a program's UT night on one instrument, tonight or any past night.
    * With keywords (FITS keywords, e.g. keywords_for(instrument)), each row holds only those.
    */
-  get_current_frames(semid: string, utdate: string, instrument: string, keywords?: string[]): Promise<HeaderRow[]>
+  get_frames(semid: string, utdate: string, instrument: string, keywords?: string[]): Promise<HeaderRow[]>
+  /**
+   * The instruments a program used on a UT night, from the telescope schedule
+   * (/schedule/getSchedule for the HST night and the semid's project code), as base names.
+   * Empty when the program wasn't on the schedule that night.
+   */
+  get_night_instruments(semid: string, utdate: string): Promise<string[]>
   /** GET /getComments */
   get_comments(semid: string, utdate: string, instrument: string): Promise<KoaComment[]>
   /** POST /setComment: insert or replace the comment on each koaid */
@@ -42,8 +49,10 @@ export interface KoaApi {
 }
 
 /** What the HTTP client and the mock implement: koa.headers rows exactly as the backend sends them. */
-export interface KoaBackend extends Omit<KoaApi, 'get_current_frames' | 'subscribe_night'> {
-  get_current_frames(semid: string, utdate: string, instrument: string, keywords?: string[]): Promise<KoaHeadersRow[]>
+export interface KoaBackend extends Omit<KoaApi, 'get_frames' | 'subscribe_night' | 'get_night_instruments'> {
+  get_frames(semid: string, utdate: string, instrument: string, keywords?: string[]): Promise<KoaHeadersRow[]>
+  /** /schedule/getSchedule?date=<HST date>&projcode=<project code> */
+  get_schedule(hstdate: string, projcode: string): Promise<TelScheduleEntry[]>
   subscribe_night(semid: string, utdate: string, on_event: (event: MetadataEvent) => void): () => void
 }
 
@@ -59,11 +68,21 @@ const http_api: KoaBackend = {
     return { name: '', semids: [], date: '', instruments: Object.keys(INSTRUMENTS) }
   },
 
-  async get_current_frames(semid, utdate, instrument, keywords) {
+  async get_frames(semid, utdate, instrument, keywords) {
     const params: Record<string, string> = { semid, utdate, instrument }
     if (keywords?.length) params.keywords = keywords.join(',')
-    const resp = await get<CurrentFramesResponse>('/getCurrentFrames', params)
-    return resp.current_frames ?? []
+    const resp = await get<FramesResponse>('/getFrames', params)
+    return resp.frames ?? []
+  },
+
+  async get_schedule(hstdate, projcode) {
+    const rows = await get<unknown>('/getSchedule', { date: hstdate, projcode }, config.schedule_api_base)
+    // The schedule service answers errors with 200 and [{"status": "ERROR", "message": ...}]
+    const list = Array.isArray(rows) ? rows : [rows]
+    const failed = list.find((r) => r && typeof r === 'object' && (r as Record<string, unknown>).status === 'ERROR') as
+      Record<string, unknown> | undefined
+    if (failed) throw new ApiError(502, `telescope schedule: ${failed.message ?? 'error'}`)
+    return list as TelScheduleEntry[]
   },
 
   async get_comments(semid, utdate, instrument) {
@@ -108,8 +127,23 @@ export const koa_api: KoaApi = {
   add_night_comment: (semid, utdate, comment) => backend.add_night_comment(semid, utdate, comment),
   update_night_comment: (id, comment) => backend.update_night_comment(id, comment),
   delete_night_comment: (id) => backend.delete_night_comment(id),
-  get_current_frames: async (semid, utdate, instrument, keywords) =>
-    (await backend.get_current_frames(semid, utdate, instrument, keywords)).map(normalize_header_row),
+  get_frames: async (semid, utdate, instrument, keywords) =>
+    (await backend.get_frames(semid, utdate, instrument, keywords)).map(normalize_header_row),
+  get_night_instruments: async (semid, utdate) => {
+    // semid is <semester>_<project code>; the project code may itself hold '_'
+    const [semester, ...rest] = semid.split('_')
+    const projcode = rest.join('_')
+    const night = dayjs.utc(utdate, config.utdate_format, true)
+    if (!semester || !projcode || !night.isValid()) return []
+    // a UT date belongs to the HST night before it (utdate_to_hstdate in koa_blueprint.py)
+    const entries = await backend.get_schedule(night.subtract(1, 'day').format('YYYY-MM-DD'), projcode)
+    const names = entries
+      .filter((e) => e.Semester === semester)
+      .flatMap((e) => String(e.Instrument ?? '').split(/[\s,]+/)) // a ToO can list several
+      .map(base_instrument)
+      .filter(Boolean)
+    return [...new Set(names)]
+  },
   subscribe_night: (semid, utdate, on_event) =>
     backend.subscribe_night(semid, utdate, (event) => on_event({ ...event, headers: (event.headers ?? []).map(normalize_header_row) })),
 }

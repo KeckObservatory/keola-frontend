@@ -1,10 +1,11 @@
 import { config } from '../config.ts'
 import { ApiError } from './types.ts'
 
-// Thin wrapper around fetch for the observing/koa routes. The session cookie identifies
-// the observer (common.get_obsid_from_session), so it is always sent.
-export const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
-  const resp = await fetch(config.koa_api_base + path, {
+// Thin wrapper around fetch for the observing/koa routes (and the schedule service, by
+// passing its base). The session cookie identifies the observer
+// (common.get_obsid_from_session), so it is always sent.
+export const request = async <T>(path: string, init: RequestInit = {}, base = config.koa_api_base): Promise<T> => {
+  const resp = await fetch(base + path, {
     credentials: 'include',
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
@@ -26,8 +27,8 @@ export const request = async <T>(path: string, init: RequestInit = {}): Promise<
   return body as T
 }
 
-export const get = <T>(path: string, params: Record<string, string>) =>
-  request<T>(`${path}?${new URLSearchParams(params).toString()}`)
+export const get = <T>(path: string, params: Record<string, string>, base?: string) =>
+  request<T>(`${path}?${new URLSearchParams(params).toString()}`, {}, base)
 
 export const post = <T>(path: string, data: unknown) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(data) })

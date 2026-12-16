@@ -2,6 +2,8 @@ import React from 'react'
 import { FramesEvent, koa_api } from '../api/koa_api.ts'
 import { HeaderRow, KoaComment } from '../api/types.ts'
 import { keywords_for } from '../instruments.ts'
+import { config } from '../config.ts'
+import dayjs from '../dayjs_setup.ts'
 
 export interface NightLog {
   /** frames per instrument, in the order the backend returned them */
@@ -51,7 +53,7 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
     const load = async () => {
       const results = await Promise.allSettled(instruments.map(async (instrument) => {
         const [rows, cmts] = await Promise.all([
-          koa_api.get_current_frames(semid, utdate, instrument, keywords_for(instrument)),
+          koa_api.get_frames(semid, utdate, instrument, keywords_for(instrument)),
           koa_api.get_comments(semid, utdate, instrument),
         ])
         return { instrument, rows, cmts }
@@ -96,6 +98,8 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
 
   const saveComment = React.useCallback(async (instrument: string, koaids: string[], comment: string) => {
     if (!semid) throw new Error('no program selected')
+    // the page only shows comment fields tonight; this keeps any other caller to that too
+    if (utdate !== dayjs.utc().format(config.utdate_format)) throw new Error('only tonight\'s frames can be commented on')
     if (obsid === undefined) throw new Error('your observer id is not known yet (the session has not loaded)')
     await koa_api.set_comment({ comment, obsid, koaids, instrument, semid, utdate })
     setComments((prev) => {

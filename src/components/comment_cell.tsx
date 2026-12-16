@@ -2,10 +2,20 @@ import React from 'react'
 import InputBase from '@mui/material/InputBase'
 import CircularProgress from '@mui/material/CircularProgress'
 import Tooltip from '@mui/material/Tooltip'
+import Typography from '@mui/material/Typography'
 import CheckIcon from '@mui/icons-material/Check'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+/** A frame's comment on a past night: shown, not editable. */
+export const ReadOnlyComment = ({ value, author }: { value: string, author?: string }) => (
+  <Tooltip title={author ? `Comment by ${author}` : ''} placement="left" enterDelay={500}>
+    <Typography variant="inherit" noWrap sx={{ px: 1, color: value ? 'text.primary' : 'text.disabled' }}>
+      {value || '—'}
+    </Typography>
+  </Tooltip>
+)
 
 interface Props {
   koaid: string

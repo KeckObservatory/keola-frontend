@@ -19,6 +19,7 @@ import { koa_api } from './api/koa_api.ts'
 import { SessionData } from './api/types.ts'
 import { useNightLog } from './hooks/use_night_log.ts'
 import { useNightComments } from './hooks/use_night_comments.ts'
+import { useNightInstruments } from './hooks/use_night_instruments.ts'
 import { TopBar } from './components/top_bar.tsx'
 import { NightControls } from './components/night_controls.tsx'
 import { InstrumentTable } from './components/instrument_table.tsx'
@@ -34,14 +35,18 @@ const today_utdate = () => dayjs.utc().format(config.utdate_format)
 function App() {
   const [darkState, setDarkState] = useQueryParam('darkState', withDefault(BooleanParam, true))
   const [semidParam, setSemidParam] = useQueryParam('semid', StringParam)
-  const [utdateParam] = useQueryParam('utdate', StringParam)
+  const [utdateParam, setUtdateParam] = useQueryParam('utdate', StringParam)
   const [session, setSession] = React.useState<SessionData>()
   const [sessionError, setSessionError] = React.useState<string>()
   const [snackbar, setSnackbar] = React.useState<SnackbarMessage>()
 
   const theme = React.useMemo(() => make_theme(darkState), [darkState])
-  // Always tonight. ?utdate=YYYYMMDD still opens another night from a link.
-  const utdate = utdateParam ?? today_utdate()
+  // Tonight unless ?utdate=YYYYMMDD (set by the date picker) names a past night.
+  const today = today_utdate()
+  const utdate = utdateParam && dayjs.utc(utdateParam, config.utdate_format, true).isValid() ? utdateParam : today
+  const isTonight = utdate === today
+  const setUtdate = (value: string) => setUtdateParam(value === today ? undefined : value)
+  const nightText = isTonight ? 'tonight' : `on UT ${dayjs.utc(utdate, config.utdate_format).format(config.display_date_format)}`
 
   React.useEffect(() => {
     koa_api.get_session_data()
@@ -50,15 +55,21 @@ function App() {
   }, [])
 
   const semid = semidParam ?? session?.semids[0]
-  const instruments = (semid && session?.programs?.find((p) => p.semid === semid)?.instruments) || (session?.instruments ?? [])
+  // The night's instruments come from the telescope schedule. Tonight the session's list
+  // for the semid stands in when the schedule has none (or can't be reached).
+  const sessionInstruments = (isTonight && semid && session?.programs?.find((p) => p.semid === semid)?.instruments) || []
+  const night = useNightInstruments(semid, utdate, sessionInstruments)
+  const instruments = night.instruments
+  const notScheduled = !!semid && night.ready && instruments.length === 0
 
-  const log = useNightLog(semid, utdate, instruments, session?.obsid)
+  // wait for the schedule, so a new night isn't first loaded with the previous night's instruments
+  const log = useNightLog(semid, utdate, night.ready ? instruments : [], session?.obsid)
   const nightComments = useNightComments(semid, utdate)
   const refresh = () => { log.reload(); nightComments.reload() }
 
   const onError = React.useCallback((message: string) => setSnackbar({ message, severity: 'error' }), [])
 
-  // A table per instrument that has frames tonight, in the order the session lists them.
+  // A table per instrument that has frames that night, in the order the schedule lists them.
   const withFrames = instruments.filter((inst) => (log.frames[inst]?.length ?? 0) > 0)
   const withoutFrames = instruments.filter((inst) => !withFrames.includes(inst))
   const loadedOnce = Object.keys(log.frames).length > 0 || !!log.error
@@ -77,9 +88,12 @@ function App() {
               programsReady={!!session || !!sessionError}
               semid={semid}
               onSemidChange={(value) => setSemidParam(value)}
+              instruments={instruments}
               utdate={utdate}
+              onUtdateChange={setUtdate}
+              today={today}
               live={koa_api.live_updates}
-              isTonight={utdate === today_utdate()}
+              isTonight={isTonight}
               loading={log.loading}
               onRefresh={refresh}
             />
@@ -87,17 +101,25 @@ function App() {
 
           {sessionError && <Alert severity="error">Could not load your session: {sessionError}</Alert>}
           {log.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{log.error}</Alert>}
+          {night.error && (
+            <Alert severity="warning">Could not read the telescope schedule: {night.error}</Alert>
+          )}
+          {notScheduled && (
+            <Alert severity="info">
+              {semid} is not on the telescope schedule {isTonight ? 'tonight' : `for the night of ${dayjs.utc(utdate, config.utdate_format).subtract(1, 'day').format('ddd YYYY-MM-DD')} HST`}, so there are no instruments to show frames for.
+            </Alert>
+          )}
           {session && !semid && (
             <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
           )}
 
-          {semid && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} onError={onError} />}
+          {semid && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}
 
-          {semid && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
+          {semid && !notScheduled && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
 
           {semid && loadedOnce && withFrames.length === 0 && !log.loading && (
             <Alert severity="info">
-              No frames for {semid} on UT {dayjs.utc(utdate, config.utdate_format).format(config.display_date_format)} yet.
+              No frames for {semid} {nightText}{isTonight ? ' yet' : ''}.
             </Alert>
           )}
 
@@ -123,6 +145,7 @@ function App() {
                   onSaveComment={log.saveComment}
                   obsid={session?.obsid}
                   onError={onError}
+                  readOnly={!isTonight}
                 />
               </Paper>
             )
@@ -130,7 +153,7 @@ function App() {
 
           {semid && loadedOnce && withFrames.length > 0 && withoutFrames.length > 0 && (
             <Typography variant="body2" color="text.secondary">
-              No frames tonight from: {withoutFrames.join(', ')}
+              No frames {nightText} from: {withoutFrames.join(', ')}
             </Typography>
           )}
         </Stack>

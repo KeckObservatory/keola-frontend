@@ -144,7 +144,14 @@ export const columns_for = (instrument: string): KeywordColumn[] =>
   INSTRUMENTS[instrument]?.columns ?? DEFAULT_COLUMNS
 
 /**
- * The FITS keywords to ask getCurrentFrames for: the instrument's columns plus what the
+ * The base instrument name for a scheduled one, as the backend makes it
+ * (koa_functions.scheduled_inst_to_inst_name): HIRESr is HIRES, LRISp-ADC is LRIS,
+ * NIRC2-NGS is NIRC2.
+ */
+export const base_instrument = (scheduled: string): string => scheduled.split('-')[0].replace(/[a-z]/g, '')
+
+/**
+ * The FITS keywords to ask getFrames for: the instrument's columns plus what the
  * hidden UT date/time column is derived from. The backend sends only these.
  */
 export const keywords_for = (instrument: string): string[] => [...new Set([

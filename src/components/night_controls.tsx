@@ -1,5 +1,6 @@
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
@@ -9,6 +10,7 @@ import Typography from '@mui/material/Typography'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import SensorsIcon from '@mui/icons-material/Sensors'
 import SensorsOffIcon from '@mui/icons-material/SensorsOff'
+import { DatePicker } from '@mui/x-date-pickers/DatePicker'
 import dayjs from '../dayjs_setup.ts'
 import { config } from '../config.ts'
 import { ScheduledProgram } from '../api/types.ts'
@@ -21,7 +23,12 @@ interface Props {
   programsReady: boolean
   semid: string | undefined
   onSemidChange: (semid: string | undefined) => void
+  /** the selected night's instruments, from the telescope schedule */
+  instruments: string[]
   utdate: string // YYYYMMDD
+  /** a UT date YYYYMMDD; the latest one that can be picked is today's */
+  onUtdateChange: (utdate: string) => void
+  today: string
   live: boolean
   isTonight: boolean
   loading: boolean
@@ -34,6 +41,7 @@ export function NightControls(props: Props) {
   // (see utdate_to_hstdate in koa_blueprint.py).
   const hstNight = utday.isValid() ? utday.subtract(1, 'day') : null
   const instrumentsOf = (semid: string) => props.programs?.find((p) => p.semid === semid)?.instruments ?? []
+  const todayUt = dayjs.utc(props.today, config.utdate_format)
 
   return (
     <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap">
@@ -64,14 +72,30 @@ export function NightControls(props: Props) {
             label="Your Semid"
             size="small"
             placeholder="2026B_K123"
-            helperText={props.semid ? (instrumentsOf(props.semid).join(', ') || ' ') : `${props.semids.length} scheduled`}
+            helperText={props.semid ? (props.instruments.join(', ') || ' ') : `${props.semids.length} scheduled tonight`}
           />
         )}
       />
-      {hstNight && (
-        <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'flex-start', mt: 1 }}>
-          Night of {hstNight.format('ddd YYYY-MM-DD')} HST · UT {utday.format(config.display_date_format)}
-        </Typography>
+      {/* Picks the night to show; the semid list above stays tonight's programs. */}
+      <DatePicker
+        label="UT date"
+        timezone="UTC"
+        format={config.display_date_format}
+        value={utday.isValid() ? utday : null}
+        maxDate={todayUt}
+        onChange={(value) => { if (value?.isValid() && !value.isAfter(todayUt, 'day')) props.onUtdateChange(value.utc().format(config.utdate_format)) }}
+        slotProps={{
+          textField: {
+            size: 'small',
+            sx: { width: 210 },
+            helperText: hstNight ? `Night of ${hstNight.format('ddd YYYY-MM-DD')} HST` : ' ',
+          },
+        }}
+      />
+      {!props.isTonight && (
+        <Button size="small" onClick={() => props.onUtdateChange(props.today)} sx={{ alignSelf: 'flex-start', mt: 0.5 }}>
+          Tonight
+        </Button>
       )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ marginLeft: 'auto' }}>
         {props.live && props.isTonight ? (

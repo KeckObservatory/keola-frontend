@@ -14,7 +14,7 @@ export interface KoaHeaderCard {
  * One row of koa.headers as the backend returns it. The table has a koaid column (no
  * ".fits": DE.20250827.60475.11) and a JSON header column mapping each FITS keyword,
  * uppercase as it appears in the file (RA, DATE-OBS, MJD-OBS, ...), to its card. When
- * getCurrentFrames is asked for keywords, header maps only those to their values instead
+ * getFrames is asked for keywords, header maps only those to their values instead
  * ({"UT": "04:16:43.4"}). pymysql may hand the JSON column back as a string, so both
  * forms are accepted.
  */
@@ -120,8 +120,22 @@ export interface StatusResponse {
   status: string
 }
 
-export interface CurrentFramesResponse extends StatusResponse {
-  current_frames: KoaHeadersRow[]
+export interface FramesResponse extends StatusResponse {
+  frames: KoaHeadersRow[]
+}
+
+/**
+ * One entry of the telescope schedule, as the schedule service's /schedule/getSchedule
+ * returns it: a classical night, a ToO or a twilight program. Only the fields KeOLA uses.
+ */
+export interface TelScheduleEntry {
+  Date: string        // HST date YYYY-MM-DD
+  TelNr: number | string
+  Semester: string    // 2026B
+  ProjCode: string    // K123
+  Instrument: string  // scheduled name: HIRESr, LRISp-ADC, NIRC2-NGS
+  ObsType?: string    // Classical, ToO, ...
+  [field: string]: unknown
 }
 
 export interface CommentsResponse extends StatusResponse {
@@ -148,7 +162,7 @@ const parse_header = (header: KoaHeadersRow['header']): Record<string, KoaHeader
 
 const keyword_key = (keyword: string) => keyword.toLowerCase().replace(/-/g, '_')
 
-/** The FITS keywords derive_utdatetime reads: getCurrentFrames must send them along with a table's columns. */
+/** The FITS keywords derive_utdatetime reads: getFrames must send them along with a table's columns. */
 export const UTDATETIME_KEYWORDS = ['DATE-OBS', 'UT', 'MJD-OBS', 'MJD']
 
 const derive_utdatetime = (row: HeaderRow): string | undefined => {

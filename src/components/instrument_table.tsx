@@ -19,7 +19,7 @@ import {
 import { HeaderRow, KoaComment } from '../api/types.ts'
 import { columns_for, KeywordColumn } from '../instruments.ts'
 import { config } from '../config.ts'
-import { CommentCell } from './comment_cell.tsx'
+import { CommentCell, ReadOnlyComment } from './comment_cell.tsx'
 import { BulkCommentDialog } from './bulk_comment_dialog.tsx'
 
 export type FrameRow = HeaderRow & { comment: string, comment_obsid?: number }
@@ -49,6 +49,8 @@ const to_grid_column = (kw: KeywordColumn): GridColDef<FrameRow> => ({
 })
 
 interface ToolbarProps {
+  /** no bulk comment button */
+  readOnly: boolean
   selectedCount: number
   onBulkComment: () => void
   fileName: string
@@ -59,21 +61,23 @@ declare module '@mui/x-data-grid' {
   interface ToolbarPropsOverrides extends ToolbarProps { }
 }
 
-function TableToolbar({ selectedCount, onBulkComment, fileName }: ToolbarProps) {
+function TableToolbar({ readOnly, selectedCount, onBulkComment, fileName }: ToolbarProps) {
   return (
     <GridToolbarContainer sx={{ px: 1, pt: 1 }}>
       <GridToolbarColumnsButton />
       <GridToolbarFilterButton />
       <GridToolbarDensitySelector />
       <GridToolbarExport csvOptions={{ fileName, allColumns: false }} printOptions={{ disableToolbarButton: true }} />
-      <Button
-        size="small"
-        startIcon={<CommentIcon />}
-        disabled={selectedCount === 0}
-        onClick={onBulkComment}
-      >
-        Comment on selected{selectedCount ? ` (${selectedCount})` : ''}
-      </Button>
+      {!readOnly && (
+        <Button
+          size="small"
+          startIcon={<CommentIcon />}
+          disabled={selectedCount === 0}
+          onClick={onBulkComment}
+        >
+          Comment on selected{selectedCount ? ` (${selectedCount})` : ''}
+        </Button>
+      )}
       <Box sx={{ flexGrow: 1 }} />
       <GridToolbarQuickFilter />
     </GridToolbarContainer>
@@ -91,10 +95,12 @@ interface Props {
   onError: (message: string) => void
   /** the logged-in observer, to show "you" as a comment's author */
   obsid?: number
+  /** a past night: comments are shown but can't be added or changed */
+  readOnly: boolean
 }
 
 export function InstrumentTable(props: Props) {
-  const { instrument, frames, comments, newKoaids, onSaveComment, onError, obsid } = props
+  const { instrument, frames, comments, newKoaids, onSaveComment, onError, obsid, readOnly } = props
   const [selection, setSelection] = React.useState<GridRowSelectionModel>([])
   const [bulkOpen, setBulkOpen] = React.useState(false)
   const [sortModel, setSortModel] = React.useState<GridSortModel>([{ field: 'utdatetime', sort: 'desc' }])
@@ -131,23 +137,31 @@ export function InstrumentTable(props: Props) {
     {
       field: 'comment',
       headerName: 'Comment',
-      description: 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes.',
+      description: readOnly
+        ? 'Comments on this frame. Only tonight\'s frames can be commented on.'
+        : 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes.',
       flex: 1,
       minWidth: config.comment_column_min_width,
       cellClassName: PINNED_CLASS,
       headerClassName: PINNED_CLASS,
       disableColumnMenu: false,
       hideable: false,
-      renderCell: (params) => (
-        <CommentCell
-          koaid={params.row.koaid}
-          value={params.row.comment}
-          author={params.row.comment ? author_label(params.row.comment_obsid, obsid) : undefined}
-          onCommit={commitOne}
-        />
-      ),
+      renderCell: (params) => {
+        const author = params.row.comment ? author_label(params.row.comment_obsid, obsid) : undefined
+        return readOnly
+          ? <ReadOnlyComment value={params.row.comment} author={author} />
+          : <CommentCell koaid={params.row.koaid} value={params.row.comment} author={author} onCommit={commitOne} />
+      },
     },
-  ], [instrument, commitOne, obsid])
+  ], [instrument, commitOne, obsid, readOnly])
+
+  // Leaving tonight for a past night drops the selection (and closes the bulk dialog).
+  React.useEffect(() => {
+    if (readOnly) {
+      setSelection([])
+      setBulkOpen(false)
+    }
+  }, [readOnly])
 
   const fileName = `keola_${props.semid}_${props.utdate}_${instrument}`
 
@@ -158,7 +172,7 @@ export function InstrumentTable(props: Props) {
         columns={columns}
         getRowId={(row) => row.koaid}
         density="compact"
-        checkboxSelection
+        checkboxSelection={!readOnly}
         disableRowSelectionOnClick
         // Wide enough to render every column, so the pinned comment column never gets virtualized away
         columnBufferPx={4000}
@@ -174,6 +188,7 @@ export function InstrumentTable(props: Props) {
         slots={{ toolbar: TableToolbar }}
         slotProps={{
           toolbar: {
+            readOnly,
             selectedCount: selection.length,
             onBulkComment: () => setBulkOpen(true),
             fileName,

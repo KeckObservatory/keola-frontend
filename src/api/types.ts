@@ -13,12 +13,14 @@ export interface KoaHeaderCard {
 /**
  * One row of koa.headers as the backend returns it. The table has a koaid column (no
  * ".fits": DE.20250827.60475.11) and a JSON header column mapping each FITS keyword,
- * uppercase as it appears in the file (RA, DATE-OBS, MJD-OBS, ...), to its card. pymysql
- * may hand the JSON column back as a string, so both forms are accepted.
+ * uppercase as it appears in the file (RA, DATE-OBS, MJD-OBS, ...), to its card. When
+ * getCurrentFrames is asked for keywords, header maps only those to their values instead
+ * ({"UT": "04:16:43.4"}). pymysql may hand the JSON column back as a string, so both
+ * forms are accepted.
  */
 export interface KoaHeadersRow {
   koaid: string
-  header: string | Record<string, KoaHeaderCard>
+  header: string | Record<string, KoaHeaderCard | HeaderValue>
   [column: string]: unknown
 }
 
@@ -39,13 +41,40 @@ export interface KoaComment {
   utdate: string
   instrument: string
   comment: string
+  /** author: observer id of whoever last saved the comment */
+  obsid?: number
   created?: string
   last_mod?: string
+}
+
+/**
+ * One entry in a program-night's log (koa.night_comments, OperationAPIs observing/koa_night_comments.sql).
+ * A night has any number of entries. The backend fills obsid and author from the session.
+ */
+export interface NightComment {
+  id: number
+  semid: string
+  utdate: string     // UT date YYYYMMDD
+  obsid: number      // author's observer id
+  author: string     // author's name, as it was when written
+  comment: string
+  created: string    // ISO 8601 UTC
+  last_mod: string   // ISO 8601 UTC; differs from created once edited
+}
+
+export interface NightCommentsResponse extends StatusResponse {
+  night_comments: NightComment[]
+}
+
+export interface NightCommentResponse extends StatusResponse {
+  night_comment: NightComment
 }
 
 /** Body of POST /setComment. The same comment is written for every koaid. */
 export interface SetCommentRequest {
   comment: string
+  /** author's observer id. The backend should check it is the session's observer. */
+  obsid: number
   koaids: string[]
   instrument: string
   semid: string
@@ -53,11 +82,22 @@ export interface SetCommentRequest {
 }
 
 /**
- * What the request_session_data Socket.IO event answers: (name, semids, date, insts).
- * date is the HST date YYYY-MM-DD.
+ * What the request_session_data Socket.IO event answers: (name, semids, date, insts) for
+ * the programs the observer is scheduled on (plus ToOs and ENG). date is the HST date
+ * YYYY-MM-DD of tonight.
  */
+/** A program on the night's schedule and the instruments it uses. */
+export interface ScheduledProgram {
+  semid: string
+  instruments: string[]
+}
+
 export interface SessionData {
   name: string
+  /** semids with their instruments, when the backend sends them; labels the program pulldown */
+  programs?: ScheduledProgram[]
+  /** The observer's id: the Id from /userinfo (request_session_data is called with it). */
+  obsid?: number
   semids: string[]
   date: string
   instruments: string[]
@@ -96,7 +136,7 @@ export class ApiError extends Error {
   }
 }
 
-const parse_header = (header: KoaHeadersRow['header']): Record<string, KoaHeaderCard> => {
+const parse_header = (header: KoaHeadersRow['header']): Record<string, KoaHeaderCard | HeaderValue> => {
   if (typeof header !== 'string') return header ?? {}
   try {
     return JSON.parse(header)
@@ -107,6 +147,9 @@ const parse_header = (header: KoaHeadersRow['header']): Record<string, KoaHeader
 }
 
 const keyword_key = (keyword: string) => keyword.toLowerCase().replace(/-/g, '_')
+
+/** The FITS keywords derive_utdatetime reads: getCurrentFrames must send them along with a table's columns. */
+export const UTDATETIME_KEYWORDS = ['DATE-OBS', 'UT', 'MJD-OBS', 'MJD']
 
 const derive_utdatetime = (row: HeaderRow): string | undefined => {
   if (typeof row.date_obs === 'string' && typeof row.ut === 'string') {

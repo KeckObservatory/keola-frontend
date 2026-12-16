@@ -1,6 +1,7 @@
 import React from 'react'
 import { FramesEvent, koa_api } from '../api/koa_api.ts'
 import { HeaderRow, KoaComment } from '../api/types.ts'
+import { keywords_for } from '../instruments.ts'
 
 export interface NightLog {
   /** frames per instrument, in the order the backend returned them */
@@ -27,7 +28,7 @@ const instrument_of_event = (event: FramesEvent, known: string[]): string | unde
 
 /** Loads every instrument's frames and comments for one program on one UT night,
  *  and keeps them current from the live metadata events. */
-export const useNightLog = (semid: string | undefined, utdate: string, instruments: string[]): NightLog => {
+export const useNightLog = (semid: string | undefined, utdate: string, instruments: string[], obsid?: number): NightLog => {
   const [frames, setFrames] = React.useState<Record<string, HeaderRow[]>>({})
   const [comments, setComments] = React.useState<Record<string, KoaComment>>({})
   const [loading, setLoading] = React.useState(false)
@@ -50,7 +51,7 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
     const load = async () => {
       const results = await Promise.allSettled(instruments.map(async (instrument) => {
         const [rows, cmts] = await Promise.all([
-          koa_api.get_current_frames(semid, utdate, instrument),
+          koa_api.get_current_frames(semid, utdate, instrument, keywords_for(instrument)),
           koa_api.get_comments(semid, utdate, instrument),
         ])
         return { instrument, rows, cmts }
@@ -95,15 +96,16 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
 
   const saveComment = React.useCallback(async (instrument: string, koaids: string[], comment: string) => {
     if (!semid) throw new Error('no program selected')
-    await koa_api.set_comment({ comment, koaids, instrument, semid, utdate })
+    if (obsid === undefined) throw new Error('your observer id is not known yet (the session has not loaded)')
+    await koa_api.set_comment({ comment, obsid, koaids, instrument, semid, utdate })
     setComments((prev) => {
       const next = { ...prev }
       koaids.forEach((koaid) => {
-        next[koaid] = { ...(prev[koaid] ?? { koaid, semid, utdate, instrument }), comment }
+        next[koaid] = { ...(prev[koaid] ?? { koaid, semid, utdate, instrument }), comment, obsid }
       })
       return next
     })
-  }, [semid, utdate])
+  }, [semid, utdate, obsid])
 
   const reload = React.useCallback(() => setReloadCount((n) => n + 1), [])
 

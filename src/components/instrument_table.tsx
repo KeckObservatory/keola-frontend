@@ -22,10 +22,13 @@ import { config } from '../config.ts'
 import { CommentCell } from './comment_cell.tsx'
 import { BulkCommentDialog } from './bulk_comment_dialog.tsx'
 
-export type FrameRow = HeaderRow & { comment: string }
+export type FrameRow = HeaderRow & { comment: string, comment_obsid?: number }
 
 const PINNED_CLASS = 'keola-pinned-right'
 const NEW_ROW_CLASS = 'keola-new-row'
+
+const author_label = (author: number | undefined, me: number | undefined) =>
+  author === undefined ? undefined : author === me ? 'you' : `observer ${author}`
 
 const to_grid_column = (kw: KeywordColumn): GridColDef<FrameRow> => ({
   field: kw.keyword,
@@ -86,17 +89,19 @@ interface Props {
   newKoaids: Set<string>
   onSaveComment: (instrument: string, koaids: string[], comment: string) => Promise<void>
   onError: (message: string) => void
+  /** the logged-in observer, to show "you" as a comment's author */
+  obsid?: number
 }
 
 export function InstrumentTable(props: Props) {
-  const { instrument, frames, comments, newKoaids, onSaveComment, onError } = props
+  const { instrument, frames, comments, newKoaids, onSaveComment, onError, obsid } = props
   const [selection, setSelection] = React.useState<GridRowSelectionModel>([])
   const [bulkOpen, setBulkOpen] = React.useState(false)
   const [sortModel, setSortModel] = React.useState<GridSortModel>([{ field: 'utdatetime', sort: 'desc' }])
   const [visibility, setVisibility] = React.useState<GridColumnVisibilityModel>({ koaid: false, utdatetime: false })
 
   const rows: FrameRow[] = React.useMemo(
-    () => frames.map((row) => ({ ...row, comment: comments[row.koaid]?.comment ?? '' })),
+    () => frames.map((row) => ({ ...row, comment: comments[row.koaid]?.comment ?? '', comment_obsid: comments[row.koaid]?.obsid })),
     [frames, comments],
   )
 
@@ -134,10 +139,15 @@ export function InstrumentTable(props: Props) {
       disableColumnMenu: false,
       hideable: false,
       renderCell: (params) => (
-        <CommentCell koaid={params.row.koaid} value={params.row.comment} onCommit={commitOne} />
+        <CommentCell
+          koaid={params.row.koaid}
+          value={params.row.comment}
+          author={params.row.comment ? author_label(params.row.comment_obsid, obsid) : undefined}
+          onCommit={commitOne}
+        />
       ),
     },
-  ], [instrument, commitOne])
+  ], [instrument, commitOne, obsid])
 
   const fileName = `keola_${props.semid}_${props.utdate}_${instrument}`
 

@@ -1,5 +1,5 @@
 // localStorage stand-ins for the koa.comments table and for the mock watchdog's progress.
-import { KoaComment, SetCommentRequest } from '../types.ts'
+import { KoaComment, NightComment, SetCommentRequest } from '../types.ts'
 
 const COMMENTS_KEY = 'keola_mock_comments'   // { [koaid]: KoaComment }, mirrors koa.comments
 const CURSOR_KEY = 'keola_mock_cursors'      // { ["semid|utdate|instrument"]: frames released so far }
@@ -29,8 +29,8 @@ export const upsert_comments = (req: SetCommentRequest) => {
   req.koaids.forEach((koaid) => {
     const existing = all[koaid]
     all[koaid] = existing
-      ? { ...existing, comment: req.comment, last_mod: now }
-      : { koaid, semid: req.semid, utdate: req.utdate, instrument: req.instrument, comment: req.comment, created: now, last_mod: now }
+      ? { ...existing, comment: req.comment, obsid: req.obsid, last_mod: now }
+      : { koaid, semid: req.semid, utdate: req.utdate, instrument: req.instrument, comment: req.comment, obsid: req.obsid, created: now, last_mod: now }
   })
   write_json(COMMENTS_KEY, all)
 }
@@ -49,4 +49,47 @@ export const set_cursor = (semid: string, utdate: string, instrument: string, va
 export const clear_mock_data = () => {
   localStorage.removeItem(COMMENTS_KEY)
   localStorage.removeItem(CURSOR_KEY)
+  localStorage.removeItem(NIGHT_COMMENTS_KEY)
+  localStorage.removeItem(NIGHT_SEEDED_KEY)
+}
+
+// ---- koa.night_comments ----
+const NIGHT_COMMENTS_KEY = 'keola_mock_night_comments'   // NightComment[], mirrors koa.night_comments
+const NIGHT_SEEDED_KEY = 'keola_mock_night_seeded'       // ["semid|utdate"] nights already given a seed entry
+
+export const select_night_comments = (semid: string, utdate: string): NightComment[] =>
+  read_json<NightComment[]>(NIGHT_COMMENTS_KEY, [])
+    .filter((c) => c.semid === semid && c.utdate === utdate)
+    .sort((a, b) => a.created.localeCompare(b.created) || a.id - b.id)
+
+export const find_night_comment = (id: number): NightComment | undefined =>
+  read_json<NightComment[]>(NIGHT_COMMENTS_KEY, []).find((c) => c.id === id)
+
+export const insert_night_comment = (row: Omit<NightComment, 'id' | 'last_mod'> & { last_mod?: string }): NightComment => {
+  const all = read_json<NightComment[]>(NIGHT_COMMENTS_KEY, [])
+  const id = all.reduce((max, c) => Math.max(max, c.id), 0) + 1
+  const inserted: NightComment = { ...row, id, last_mod: row.last_mod ?? row.created }
+  write_json(NIGHT_COMMENTS_KEY, [...all, inserted])
+  return inserted
+}
+
+export const update_night_comment_row = (id: number, comment: string): NightComment | undefined => {
+  const all = read_json<NightComment[]>(NIGHT_COMMENTS_KEY, [])
+  const idx = all.findIndex((c) => c.id === id)
+  if (idx < 0) return undefined
+  all[idx] = { ...all[idx], comment, last_mod: new Date().toISOString() }
+  write_json(NIGHT_COMMENTS_KEY, all)
+  return all[idx]
+}
+
+export const delete_night_comment_row = (id: number) =>
+  write_json(NIGHT_COMMENTS_KEY, read_json<NightComment[]>(NIGHT_COMMENTS_KEY, []).filter((c) => c.id !== id))
+
+/** True the first time it is asked about a night, so the mock seeds each night once. */
+export const claim_night_seed = (semid: string, utdate: string): boolean => {
+  const seeded = read_json<string[]>(NIGHT_SEEDED_KEY, [])
+  const key = `${semid}|${utdate}`
+  if (seeded.includes(key)) return false
+  write_json(NIGHT_SEEDED_KEY, [...seeded, key])
+  return true
 }

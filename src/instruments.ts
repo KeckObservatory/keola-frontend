@@ -4,9 +4,13 @@
 // A keyword here is the FITS keyword (the FITSKeyword column, which is what koa.headers'
 // JSON header column is keyed by) lowercased with "-" as "_": DATE-OBS is date_obs.
 // Keep each list to 12 columns or fewer; the comment column is added after them.
+// The page asks the backend for only these keywords (keywords_for).
+
+import { UTDATETIME_KEYWORDS } from './api/types.ts'
 
 export interface KeywordColumn {
   keyword: string        // FITS keyword, lowercased, '-' as '_'
+  fits?: string          // the FITS keyword, when it isn't keyword uppercased (it has a '-')
   header: string         // column heading
   description: string    // tooltip, from the keyword table
   type: 'string' | 'number'
@@ -138,3 +142,12 @@ export const DEFAULT_COLUMNS: KeywordColumn[] = [
 
 export const columns_for = (instrument: string): KeywordColumn[] =>
   INSTRUMENTS[instrument]?.columns ?? DEFAULT_COLUMNS
+
+/**
+ * The FITS keywords to ask getCurrentFrames for: the instrument's columns plus what the
+ * hidden UT date/time column is derived from. The backend sends only these.
+ */
+export const keywords_for = (instrument: string): string[] => [...new Set([
+  ...columns_for(instrument).map((c) => c.fits ?? c.keyword.toUpperCase()),
+  ...UTDATETIME_KEYWORDS,
+])]

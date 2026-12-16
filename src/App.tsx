@@ -18,9 +18,11 @@ import { INSTRUMENTS } from './instruments.ts'
 import { koa_api } from './api/koa_api.ts'
 import { SessionData } from './api/types.ts'
 import { useNightLog } from './hooks/use_night_log.ts'
+import { useNightComments } from './hooks/use_night_comments.ts'
 import { TopBar } from './components/top_bar.tsx'
 import { NightControls } from './components/night_controls.tsx'
 import { InstrumentTable } from './components/instrument_table.tsx'
+import { NightLog } from './components/night_log.tsx'
 
 interface SnackbarMessage {
   message: string
@@ -32,15 +34,14 @@ const today_utdate = () => dayjs.utc().format(config.utdate_format)
 function App() {
   const [darkState, setDarkState] = useQueryParam('darkState', withDefault(BooleanParam, true))
   const [semidParam, setSemidParam] = useQueryParam('semid', StringParam)
-  const [utdateParam, setUtdateParam] = useQueryParam('utdate', StringParam)
+  const [utdateParam] = useQueryParam('utdate', StringParam)
   const [session, setSession] = React.useState<SessionData>()
   const [sessionError, setSessionError] = React.useState<string>()
   const [snackbar, setSnackbar] = React.useState<SnackbarMessage>()
 
   const theme = React.useMemo(() => make_theme(darkState), [darkState])
+  // Always tonight. ?utdate=YYYYMMDD still opens another night from a link.
   const utdate = utdateParam ?? today_utdate()
-  const semid = semidParam ?? session?.semids[0]
-  const instruments = session?.instruments ?? []
 
   React.useEffect(() => {
     koa_api.get_session_data()
@@ -48,7 +49,12 @@ function App() {
       .catch((e) => setSessionError(e instanceof Error ? e.message : String(e)))
   }, [])
 
-  const log = useNightLog(semid, utdate, instruments)
+  const semid = semidParam ?? session?.semids[0]
+  const instruments = (semid && session?.programs?.find((p) => p.semid === semid)?.instruments) || (session?.instruments ?? [])
+
+  const log = useNightLog(semid, utdate, instruments, session?.obsid)
+  const nightComments = useNightComments(semid, utdate)
+  const refresh = () => { log.reload(); nightComments.reload() }
 
   const onError = React.useCallback((message: string) => setSnackbar({ message, severity: 'error' }), [])
 
@@ -67,22 +73,25 @@ function App() {
           <Paper sx={{ p: 2 }}>
             <NightControls
               semids={session?.semids ?? []}
+              programs={session?.programs}
+              programsReady={!!session || !!sessionError}
               semid={semid}
               onSemidChange={(value) => setSemidParam(value)}
               utdate={utdate}
-              onUtdateChange={(value) => setUtdateParam(value)}
               live={koa_api.live_updates}
               isTonight={utdate === today_utdate()}
               loading={log.loading}
-              onRefresh={log.reload}
+              onRefresh={refresh}
             />
           </Paper>
 
           {sessionError && <Alert severity="error">Could not load your session: {sessionError}</Alert>}
           {log.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{log.error}</Alert>}
           {session && !semid && (
-            <Alert severity="info">Choose or type a program (semid) to see its frames.</Alert>
+            <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
           )}
+
+          {semid && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} onError={onError} />}
 
           {semid && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
 
@@ -112,6 +121,7 @@ function App() {
                   comments={log.comments}
                   newKoaids={log.newKoaids}
                   onSaveComment={log.saveComment}
+                  obsid={session?.obsid}
                   onError={onError}
                 />
               </Paper>

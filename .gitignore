@@ -9,3 +9,9 @@ logs
 !.vscode/extensions.json
 .idea
 .DS_Store
+package-lock.json
+
+# tsc -b output
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts

@@ -1,4 +1,5 @@
 import Autocomplete from '@mui/material/Autocomplete'
+import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
@@ -8,16 +9,19 @@ import Typography from '@mui/material/Typography'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import SensorsIcon from '@mui/icons-material/Sensors'
 import SensorsOffIcon from '@mui/icons-material/SensorsOff'
-import { DatePicker } from '@mui/x-date-pickers/DatePicker'
 import dayjs from '../dayjs_setup.ts'
 import { config } from '../config.ts'
+import { ScheduledProgram } from '../api/types.ts'
 
 interface Props {
   semids: string[]
+  /** instruments per semid, for the option labels */
+  programs?: ScheduledProgram[]
+  /** false while the programs are loading */
+  programsReady: boolean
   semid: string | undefined
   onSemidChange: (semid: string | undefined) => void
   utdate: string // YYYYMMDD
-  onUtdateChange: (utdate: string) => void
   live: boolean
   isTonight: boolean
   loading: boolean
@@ -26,35 +30,47 @@ interface Props {
 
 export function NightControls(props: Props) {
   const utday = dayjs.utc(props.utdate, config.utdate_format, true)
-  // The UT date's night started the HST evening before (see utdate_to_hstdate in koa_blueprint.py).
-  const hstNight = utday.isValid() ? utday.subtract(1, 'day').format('ddd YYYY-MM-DD') : ''
+  // Observers name a night by its HST evening; the UT date is the day after
+  // (see utdate_to_hstdate in koa_blueprint.py).
+  const hstNight = utday.isValid() ? utday.subtract(1, 'day') : null
+  const instrumentsOf = (semid: string) => props.programs?.find((p) => p.semid === semid)?.instruments ?? []
 
   return (
     <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap">
       <Autocomplete
         freeSolo
+        forcePopupIcon // freeSolo hides the dropdown arrow by default; this is a pulldown first
         autoSelect
+        openOnFocus
         options={props.semids}
         value={props.semid ?? null}
         onChange={(_, value) => props.onSemidChange(value?.trim() || undefined)}
-        sx={{ width: 220 }}
+        loading={!props.programsReady}
+        noOptionsText="You have no programs scheduled"
+        sx={{ width: 300 }}
+        renderOption={(optionProps, semid) => {
+          const { key, ...rest } = optionProps as typeof optionProps & { key: string }
+          const insts = instrumentsOf(semid)
+          return (
+            <Box component="li" key={key} {...rest} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+              <span>{semid}</span>
+              {insts.length > 0 && <Typography variant="caption" color="text.secondary">{insts.join(', ')}</Typography>}
+            </Box>
+          )
+        }}
         renderInput={(params) => (
-          <TextField {...params} label="Program (semid)" size="small" placeholder="2026B_K123" />
+          <TextField
+            {...params}
+            label="Your Semid"
+            size="small"
+            placeholder="2026B_K123"
+            helperText={props.semid ? (instrumentsOf(props.semid).join(', ') || ' ') : `${props.semids.length} scheduled`}
+          />
         )}
       />
-      <DatePicker
-        label="UT date"
-        value={utday.isValid() ? utday : null}
-        onChange={(value) => {
-          if (value && value.isValid()) props.onUtdateChange(value.format(config.utdate_format))
-        }}
-        format={config.display_date_format}
-        timezone="UTC"
-        slotProps={{ textField: { size: 'small', sx: { width: 170 } } }}
-      />
       {hstNight && (
-        <Typography variant="body2" color="text.secondary">
-          HST night of {hstNight}
+        <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'flex-start', mt: 1 }}>
+          Night of {hstNight.format('ddd YYYY-MM-DD')} HST · UT {utday.format(config.display_date_format)}
         </Typography>
       )}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ marginLeft: 'auto' }}>

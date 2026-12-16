@@ -21,8 +21,12 @@ generated in the browser and comments are kept in `localStorage`. Put
 `VITE_USE_MOCK=false` in `.env.local` to call the backend at `VITE_KOA_API_BASE`
 (default `/api/observing/koa`; `npm run dev` proxies `/api` to `localhost:5000`).
 
-URL parameters: `semid` (e.g. `2026B_K123`), `utdate` (UT date `YYYYMMDD`, default today
-UT), `darkState` (0/1).
+The page shows tonight. Choose a program from the "Your Semid" pulldown (your programs from
+the session, each with its instruments); the first is opened. You can also type a semid
+that isn't listed.
+
+URL parameters: `semid` (e.g. `2026B_K123`), `utdate` (UT date `YYYYMMDD` of the night,
+default today UT; there's no date picker, so this is how a link opens an earlier night), `darkState` (0/1).
 
 ## Layout
 
@@ -35,16 +39,29 @@ UT), `darkState` (0/1).
 | `src/instruments.ts` | Columns shown for each instrument (koa.headers keywords). |
 | `src/hooks/use_night_log.ts` | Loads frames and comments for every instrument of a night, applies live events, saves comments. |
 | `src/components/instrument_table.tsx` | One DataGrid per instrument, with the comment column pinned right. |
+| `src/components/night_log.tsx` | The night log: entries for the whole program-night, add, edit and delete your own. |
 | `src/components/comment_cell.tsx` | The comment input. Saves on blur or Enter, Esc undoes. |
 
 ## Backend calls
 
 | UI action | Call |
 |---|---|
-| Open a night | `GET /getCurrentFrames?semid&utdate&instrument` and `GET /getComments?semid&utdate&instrument`, once per instrument |
-| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, koaids[], instrument, semid, utdate}` |
-| Program list, observer name | `request_session_data` (Socket.IO) |
+| Open a night | `GET /getCurrentFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
+| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, obsid, koaids[], instrument, semid, utdate}`. `obsid` is the author and must be the logged-in observer (403 otherwise) |
+| Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
+| Open a night's log | `GET /getNightComments?semid&utdate` → `{status, night_comments: [...]}` |
+| Add to the night log | `POST /addNightComment` `{semid, utdate, comment}` → `{status, night_comment}` |
+| Edit / delete your entry | `POST /updateNightComment` `{id, comment}`, `POST /deleteNightComment` `{id}` |
+
+The tables are in OperationAPIs: `observing/koa_comments.sql` (`koa.comments`, with an
+`obsid` author column) and `observing/koa_night_comments.sql` (`koa.night_comments`). A night
+has any number of night comments; the backend takes their author from the session and only
+lets the author edit or delete one. Timestamps come back as UTC ISO strings.
+
+Both kinds of comment need the observer's own id: `setComment` sends it, and the night log
+compares it with each entry's `obsid` to decide where to show edit and delete. It's the `Id`
+from `/userinfo`, which the page needs anyway to call `request_session_data`.
 
 `koa.headers` rows come back as `{koaid, header}`: `koaid` has no `.fits`
 (`DE.20250827.60475.11`) and `header` is JSON mapping each uppercase FITS keyword to
@@ -70,11 +87,14 @@ and a program for it in `mock_schedule()` in `src/api/mock/mock_api.ts`.
 
 ## Mock details
 
-- Programs: `<semester>_K123` (HIRES, MOSFIRE), `<semester>_U045` (NIRES, KCWI), `<semester>_ENG` (NIRC2).
+- Programs: `<semester>_K123` (HIRES, MOSFIRE), `<semester>_U045` (NIRES, KCWI), `<semester>_ENG` (NIRC2), on every night.
 - Each night is generated from a seed of semid, UT date and instrument, so it is the same
   every time and comments stay attached to their koaids.
 - Past nights are complete, future nights are empty. Tonight (today's UT date) starts 60%
   done, and every 15 s the fake watchdog may release the next frame, which arrives as a
   `receive_metadata_event` and flashes in the table.
-- Stored keys: `keola_mock_comments` (the comments table) and `keola_mock_cursors` (how far
-  tonight has got). Clear them to start over.
+- The first time a night that has started is opened, the mock adds one night-log entry
+  from "Night Assistant (OA)", which you can't edit, next to your own (you are "Mock Observer").
+- Stored keys: `keola_mock_comments` (the comments table), `keola_mock_night_comments`
+  (the night_comments table), `keola_mock_night_seeded` (nights already given an OA entry)
+  and `keola_mock_cursors` (how far tonight has got). Clear them to start over.

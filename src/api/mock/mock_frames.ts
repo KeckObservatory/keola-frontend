@@ -199,7 +199,6 @@ const PLANS: Record<string, InstrumentPlan> = {
   },
 }
 
-export const MOCK_INSTRUMENTS = Object.keys(PLANS)
 
 // Comments KOA puts on the cards it adds, as seen in koa.headers
 const KOA_COMMENTS: Record<string, string> = {

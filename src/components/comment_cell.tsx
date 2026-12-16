@@ -10,6 +10,8 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 interface Props {
   koaid: string
   value: string
+  /** who last saved the comment ("you", "observer 1234"), shown on hover */
+  author?: string
   /** Sends the comment event. Rejects if the save failed. */
   onCommit: (koaid: string, comment: string) => Promise<void>
 }
@@ -18,7 +20,7 @@ interface Props {
  * Always-visible comment input for one frame. The comment is saved when the field
  * loses focus or on Enter, and only if the text changed. Escape puts back the saved text.
  */
-export const CommentCell = React.memo(function CommentCell({ koaid, value, onCommit }: Props) {
+export const CommentCell = React.memo(function CommentCell({ koaid, value, author, onCommit }: Props) {
   const [draft, setDraft] = React.useState(value)
   const [saveState, setSaveState] = React.useState<SaveState>('idle')
   const [errorMsg, setErrorMsg] = React.useState('')
@@ -77,28 +79,35 @@ export const CommentCell = React.memo(function CommentCell({ koaid, value, onCom
   }[saveState]
 
   return (
-    <InputBase
-      inputRef={inputRef}
-      fullWidth
-      value={draft}
-      placeholder="Add comment…"
-      onChange={(e) => {
-        setDraft(e.target.value)
-        if (saveState === 'error') setSaveState('idle')
-      }}
-      onFocus={() => { focused.current = true }}
-      onBlur={() => { focused.current = false; commit() }}
-      onKeyDown={handleKeyDown}
-      endAdornment={adornment}
-      inputProps={{ 'aria-label': `comment for ${koaid}` }}
-      sx={{
-        fontSize: 'inherit',
-        px: 1,
-        borderRadius: 1,
-        border: 1,
-        borderColor: saveState === 'error' ? 'error.main' : 'divider',
-        '&.Mui-focused': { borderColor: 'primary.main' },
-      }}
-    />
+    <Tooltip
+      title={author ? `Comment by ${author}` : ''}
+      placement="left"
+      enterDelay={500}
+      disableFocusListener // not while typing
+    >
+      <InputBase
+        inputRef={inputRef}
+        fullWidth
+        value={draft}
+        placeholder="Add comment…"
+        onChange={(e) => {
+          setDraft(e.target.value)
+          if (saveState === 'error') setSaveState('idle')
+        }}
+        onFocus={() => { focused.current = true }}
+        onBlur={() => { focused.current = false; commit() }}
+        onKeyDown={handleKeyDown}
+        endAdornment={adornment}
+        inputProps={{ 'aria-label': `comment for ${koaid}` }}
+        sx={{
+          fontSize: 'inherit',
+          px: 1,
+          borderRadius: 1,
+          border: 1,
+          borderColor: saveState === 'error' ? 'error.main' : 'divider',
+          '&.Mui-focused': { borderColor: 'primary.main' },
+        }}
+      />
+    </Tooltip>
   )
 })

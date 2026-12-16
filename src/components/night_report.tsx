@@ -139,7 +139,7 @@ export function NightReport(props: Props) {
                             <div key={c.obsid}>
                               {c.comment}
                               <Box component="span" sx={{ color: '#666' }}>
-                                {' '}({author_label(c.obsid, props.obsid)}{c.private ? ', private' : ''})
+                                {' '}({author_label(c)}{c.private ? ', private' : ''})
                               </Box>
                             </div>
                           ))}

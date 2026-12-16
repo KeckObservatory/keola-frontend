@@ -151,14 +151,14 @@ export function InstrumentTable(props: Props) {
       filterable: false,
       // for the quick filter and CSV export
       valueGetter: (_: unknown, row: FrameRow) => (others.get(row.koaid) ?? [])
-        .map((c) => `${author_label(c.obsid, obsid)}${c.private ? ' (private)' : ''}: ${c.comment}`).join('; '),
+        .map((c) => `${author_label(c)}${c.private ? ' (private)' : ''}: ${c.comment}`).join('; '),
       renderCell: (params: { row: FrameRow }) => {
         const list = others.get(params.row.koaid)
         if (!list) return null
         return (
           <Tooltip
             placement="left"
-            title={<>{list.map((c) => <div key={c.obsid}>{author_label(c.obsid, obsid)}{c.private ? ' (private)' : ''}: {c.comment}</div>)}</>}
+            title={<>{list.map((c) => <div key={c.obsid}>{author_label(c)}{c.private ? ' (private)' : ''}: {c.comment}</div>)}</>}
           >
             <Typography variant="inherit" noWrap sx={{ color: 'text.secondary' }}>
               {list.map((c, i) => (

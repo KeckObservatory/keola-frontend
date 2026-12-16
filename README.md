@@ -35,7 +35,10 @@ edited or deleted.
 and admins see them (the backend leaves others' private comments out of `getComments` and
 `getNightComments`). Each observer has their own comment on a frame. The table's **Your
 comment** column is yours, with a lock button to make it private; **Other comments** shows
-everyone else's you can see, and only appears when a frame has some. The night log and the
+everyone else's you can see, and only appears when a frame has some; hover it to see who
+wrote each. A frame comment stores its author's name, "Last, First" (`author_name`, looked
+up by `setComment`), so the page never looks observers up; older comments without one show
+"observer <obsid>". The night log and the
 bulk comment dialog have a **Private** checkbox.
 
 The PDF button saves the whole night: the night log, then every instrument's frames (all of
@@ -50,7 +53,7 @@ several observers commented on gets one each) and per night log entry, in UT tim
 says which (`frame` or `night log`), then `instrument`, `koaid`, `utdatetime`, every
 keyword any of the night's tables shows (FITS names and raw values; blank where an
 instrument's table doesn't show it, and units can differ between instruments, e.g. ITIME),
-`comment`, `author` (night log only), `author_obsid` and `private`. It starts with a UTF-8 byte order
+`comment`, `author` (the name stored with the comment, "Last, First"), `author_obsid` and `private`. It starts with a UTF-8 byte order
 mark so Excel reads it correctly.
 
 URL parameters: `semid` (e.g. `2026B_K123`), `utdate` (UT date `YYYYMMDD` of the night,
@@ -76,7 +79,7 @@ default today UT, so a link can open a past night), `darkState` (0/1).
 |---|---|
 | Which instruments a night has | `GET /schedule/getSchedule?date=<HST night>&projcode=<semid's project code>` (the schedule service, `VITE_SCHEDULE_API_BASE`). Entries from the semid's semester give the instruments, as base names (`HIRESr` → `HIRES`). Tonight, the session's instruments stand in if the schedule has none |
 | Open a night | `GET /getFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
-| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, private, obsid, koaids[], instrument, semid, utdate}`. Each observer has their own comment on a frame; this saves yours (an empty comment deletes it). `obsid` is the author and must be the logged-in observer (403 otherwise) |
+| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, private, obsid, koaids[], instrument, semid, utdate}` → `{status, author_name}`. Each observer has their own comment on a frame; this saves yours (an empty comment deletes it). `obsid` is the author and must be the logged-in observer (403 otherwise) |
 | Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
 | Open a night's log | `GET /getNightComments?semid&utdate&instrument` → `{status, night_comments: [...]}` |
@@ -125,10 +128,14 @@ and a program for it in `mock_schedule()` in `src/api/mock/mock_api.ts`.
   done, and every 15 s the fake watchdog may release the next frame, which arrives as a
   `receive_metadata_event` and flashes in the table.
 - The first time a night that has started is opened, the mock adds one night-log entry
-  from "Night Assistant (OA)", which you can't edit, next to your own (you are "Mock Observer").
+  from the night assistant, "Kahananui, Leilani" (obsid 1001), which you can't edit, next to
+  your own (you are "Observer, Mock", obsid 4242).
   The OA also leaves a private night-log entry and, on each instrument with three or more
   frames, a public and a private frame comment. The mock observer (obsid 4242) isn't an
   admin, so the private ones must never appear: a quick check that hiding works.
+- The stored mock data has a version (`MOCK_DATA_VERSION` in `src/api/mock/mock_store.ts`).
+  When the code's version is newer than the browser's, the mock clears its stored data and
+  seeds it again, so seeds always match the code. Raise it when what the mock stores changes.
 - Stored keys: `keola_mock_comments_v2` (the comments table, one per koaid and observer), `keola_mock_night_comments`
   (the night_comments table), `keola_mock_night_seeded` (nights already given an OA entry)
   and `keola_mock_cursors` (how far tonight has got). Clear them to start over.

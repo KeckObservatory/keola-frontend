@@ -16,6 +16,5 @@ export const others_comments = (list: KoaComment[] | undefined, obsid: number | 
 /** True if a frame has any comment the page can see. */
 export const has_comment = (list: KoaComment[] | undefined): boolean => !!list?.some((c) => c.comment)
 
-/** Who wrote a comment, for labels: "you" or "observer 1001". */
-export const author_label = (author: number | undefined, me: number | undefined): string | undefined =>
-  author === undefined ? undefined : author === me ? 'you' : `observer ${author}`
+/** Who wrote a comment: the name stored with it ("Doe, Jane"), or "observer 1001" for older comments without one. */
+export const author_label = (c: KoaComment): string => c.author_name?.trim() || `observer ${c.obsid}`

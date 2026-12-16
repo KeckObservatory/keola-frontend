@@ -47,6 +47,8 @@ export interface KoaComment {
   comment: string
   /** the author's observer id */
   obsid: number
+  /** the author's name, "Last, First", stored when they last saved it; blank on older comments */
+  author_name?: string
   /** only the author and admins see it */
   private?: boolean
   created?: string
@@ -126,6 +128,11 @@ export interface MetadataEvent {
   telnr?: number | string
   instrument?: string
   headers: KoaHeadersRow[]
+}
+
+/** POST /setComment's answer: the author name the backend stored with the comment. */
+export interface SetCommentResponse extends StatusResponse {
+  author_name?: string
 }
 
 export interface StatusResponse {

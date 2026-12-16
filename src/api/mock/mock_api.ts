@@ -11,7 +11,7 @@ import type { KoaBackend } from '../koa_api.ts'
 import { generate_night } from './mock_frames.ts'
 import {
   claim_comments_seed, claim_night_seed, delete_night_comment_row, find_night_comment, get_cursor,
-  insert_comment_as, insert_night_comment,
+  insert_comment_as, insert_night_comment, upgrade_mock_data,
   select_comments, select_night_comments, set_cursor, update_night_comment_row, upsert_comments,
 } from './mock_store.ts'
 
@@ -47,8 +47,9 @@ const mock_instruments = (semid: string, utdate: string): string[] =>
   (mock_night_schedule(utdate)[semid] ?? []).map(base_instrument)
 
 // The mock's logged-in observer, and someone else whose entries can't be edited
-const MOCK_OBSERVER = { obsid: 4242, name: 'Mock Observer' }
-const MOCK_OA = { obsid: 1001, name: 'Night Assistant (OA)' }
+// name: the session's (the page header); last_first: stored with frame comments and night log entries
+const MOCK_OBSERVER = { obsid: 4242, name: 'Mock Observer', last_first: 'Observer, Mock' }
+const MOCK_OA = { obsid: 1001, name: 'Leilani Kahananui', last_first: 'Kahananui, Leilani' }
 
 // The mock observer isn't an admin, so others' private comments never reach the page.
 // (Pass undefined as the viewer to see what an admin would.)
@@ -62,12 +63,12 @@ const seed_night_log = (semid: string, utdate: string) => {
   if (utdate > today_utdate() || !claim_night_seed(semid, utdate)) return
   const opened = dayjs.utc(utdate, 'YYYYMMDD').add(4, 'hour').add(50, 'minute') // 18:50 HST
   insert_night_comment({
-    semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.name,
+    semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.last_first,
     comment: 'Dome open 18:50 HST. Clear, seeing ~0.7" on the guider, humidity 15%.',
     private: false, created: opened.toISOString(),
   })
   insert_night_comment({
-    semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.name,
+    semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.last_first,
     comment: 'PRIVATE OA NOTE: should never show for the mock observer.',
     private: true, created: opened.add(5, 'minute').toISOString(),
   })
@@ -77,7 +78,7 @@ const seed_night_log = (semid: string, utdate: string) => {
 const seed_frame_comments = (semid: string, utdate: string, instrument: string) => {
   const taken = night_frames(semid, utdate, instrument).slice(0, released_count(semid, utdate, instrument))
   if (taken.length < 3 || !claim_comments_seed(semid, utdate, instrument)) return
-  const base = { semid, utdate, instrument, obsid: MOCK_OA.obsid }
+  const base = { semid, utdate, instrument, obsid: MOCK_OA.obsid, author_name: MOCK_OA.last_first }
   insert_comment_as({ ...base, koaid: taken[1].koaid, comment: 'Guider lost lock mid-exposure.', private: false })
   insert_comment_as({ ...base, koaid: taken[2].koaid, comment: 'PRIVATE OA NOTE: should never show.', private: true })
 }
@@ -101,6 +102,9 @@ const own_night_comment = (id: number): NightComment => {
   }
   return row
 }
+
+// mock data stored by an older version of this file is cleared, so the seeds match the code
+if (upgrade_mock_data()) console.info('KeOLA mock: cleared mock data from an older version')
 
 const nights = new Map<string, KoaHeadersRow[]>()
 const night_frames = (semid: string, utdate: string, instrument: string): KoaHeadersRow[] => {
@@ -180,7 +184,7 @@ export const mock_api: KoaBackend = {
     return select_comments(semid, utdate, instrument, VIEWER)
   },
 
-  async set_comment(req: SetCommentRequest): Promise<void> {
+  async set_comment(req: SetCommentRequest): Promise<string> {
     // The backend only checks that comment is present: an empty string clears a comment.
     if (typeof req.comment !== 'string') throw new ApiError(400, 'missing field(s): comment')
     if (!req.koaids?.length) throw new ApiError(400, 'missing field(s): koaids')
@@ -191,7 +195,9 @@ export const mock_api: KoaBackend = {
     require_boolean(req.private, 'private')
     require_live_night(req.utdate)
     await latency()
-    upsert_comments({ ...req, private: req.private ?? false })
+    const author_name = req.comment.trim() ? MOCK_OBSERVER.last_first : ''
+    upsert_comments({ ...req, private: req.private ?? false }, author_name)
+    return author_name
   },
 
   async get_schedule(hstdate, projcode): Promise<TelScheduleEntry[]> {
@@ -249,7 +255,7 @@ export const mock_api: KoaBackend = {
     require_live_night(utdate)
     await latency()
     return insert_night_comment({
-      semid, utdate, obsid: MOCK_OBSERVER.obsid, author: MOCK_OBSERVER.name,
+      semid, utdate, obsid: MOCK_OBSERVER.obsid, author: MOCK_OBSERVER.last_first,
       comment: comment.trim(), private: isPrivate ?? false, created: new Date().toISOString(),
     })
   },

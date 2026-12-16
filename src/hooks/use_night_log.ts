@@ -102,14 +102,14 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
     // the page only shows comment fields tonight; this keeps any other caller to that too
     if (utdate !== dayjs.utc().format(config.utdate_format)) throw new Error('only tonight\'s frames can be commented on')
     if (obsid === undefined) throw new Error('your observer id is not known yet (the session has not loaded)')
-    await koa_api.set_comment({ comment, private: isPrivate, obsid, koaids, instrument, semid, utdate })
+    const author_name = await koa_api.set_comment({ comment, private: isPrivate, obsid, koaids, instrument, semid, utdate })
     // replace the observer's own comment on each frame; other observers' stay as they are
     setComments((prev) => {
       const next = { ...prev }
       koaids.forEach((koaid) => {
         const others = (prev[koaid] ?? []).filter((c) => c.obsid !== obsid)
         next[koaid] = comment
-          ? [...others, { koaid, semid, utdate, instrument, comment, obsid, private: isPrivate }]
+          ? [...others, { koaid, semid, utdate, instrument, comment, obsid, author_name, private: isPrivate }]
           : others
       })
       return next

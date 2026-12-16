@@ -27,7 +27,8 @@ const csv_field = (value: Cell): string => {
  * ("frame" or "night log"), instrument, koaid, utdatetime, then every keyword any of the
  * night's tables shows (FITS names, raw values; a keyword another instrument's table doesn't
  * show is blank, and units can differ between instruments, e.g. ITIME), then comment, author,
- * author_obsid (a frame comment records only its author's observer id) and private.
+ * author_obsid and private. A frame comment's author is "Last, First" (blank on comments
+ * saved before names were stored), as is a night log entry's (older entries may be "First Last").
  */
 export const night_csv = ({ instruments, frames, comments, nightComments }: NightData): string => {
   const withFrames = instruments.filter((inst) => (frames[inst]?.length ?? 0) > 0)
@@ -47,7 +48,7 @@ export const night_csv = ({ instruments, frames, comments, nightComments }: Nigh
       const list = (comments[row.koaid] ?? []).filter((c) => c.comment).sort((a, b) => a.obsid - b.obsid)
       const sortKey = `${row.utdatetime ?? ''} ${row.koaid}`
       if (!list.length) rows.push({ sortKey, cells: [...frameCells, '', '', '', ''] })
-      list.forEach((c) => rows.push({ sortKey, cells: [...frameCells, c.comment, '', c.obsid, !!c.private] }))
+      list.forEach((c) => rows.push({ sortKey, cells: [...frameCells, c.comment, c.author_name ?? '', c.obsid, !!c.private] }))
     })
   })
   nightComments.forEach((entry) => {

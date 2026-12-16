@@ -33,7 +33,7 @@ export const select_comments = (semid: string, utdate: string, instrument: strin
  * INSERT ... ON DUPLICATE KEY UPDATE comment=%s, private=%s (unique on koaid + obsid), or
  * DELETE the author's comment when the text is empty.
  */
-export const upsert_comments = (req: SetCommentRequest) => {
+export const upsert_comments = (req: SetCommentRequest, author_name: string) => {
   const all = read_json<Record<string, KoaComment>>(COMMENTS_KEY, {})
   const now = new Date().toISOString()
   req.koaids.forEach((koaid) => {
@@ -44,10 +44,10 @@ export const upsert_comments = (req: SetCommentRequest) => {
     }
     const existing = all[key]
     all[key] = existing
-      ? { ...existing, comment: req.comment, private: req.private, last_mod: now }
+      ? { ...existing, comment: req.comment, author_name, private: req.private, last_mod: now }
       : {
         koaid, semid: req.semid, utdate: req.utdate, instrument: req.instrument,
-        comment: req.comment, obsid: req.obsid, private: req.private, created: now, last_mod: now,
+        comment: req.comment, obsid: req.obsid, author_name, private: req.private, created: now, last_mod: now,
       }
   })
   write_json(COMMENTS_KEY, all)
@@ -86,6 +86,21 @@ export const clear_mock_data = () => {
   localStorage.removeItem(CURSOR_KEY)
   localStorage.removeItem(NIGHT_COMMENTS_KEY)
   localStorage.removeItem(NIGHT_SEEDED_KEY)
+}
+
+// Raise this when the mock's stored or seeded data changes shape (a new field, a new name
+// format): a browser holding an older version has its mock data cleared and re-seeded.
+//   2: author_name on frame comments, "Last, First" night log authors
+const MOCK_DATA_VERSION = 2
+const VERSION_KEY = 'keola_mock_data_version'
+
+/** Clears mock data stored by an older version of the mock. Returns true if it did. */
+export const upgrade_mock_data = (): boolean => {
+  if (read_json<number>(VERSION_KEY, 0) === MOCK_DATA_VERSION) return false
+  clear_mock_data()
+  localStorage.removeItem('keola_mock_comments') // before private comments
+  write_json(VERSION_KEY, MOCK_DATA_VERSION)
+  return true
 }
 
 // ---- koa.night_comments ----

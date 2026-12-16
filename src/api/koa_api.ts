@@ -8,7 +8,7 @@ import { mock_api } from './mock/mock_api.ts'
 import {
   ApiError, CommentsResponse, FramesResponse, HeaderRow, KoaComment, KoaHeadersRow, MetadataEvent,
   NightComment, NightCommentResponse, NightCommentsResponse,
-  SessionData, SetCommentRequest, StatusResponse, TelScheduleEntry, normalize_header_row,
+  SessionData, SetCommentRequest, SetCommentResponse, StatusResponse, TelScheduleEntry, normalize_header_row,
 } from './types.ts'
 
 /** A frame-carrying event after its koa.headers rows have been flattened. */
@@ -35,7 +35,8 @@ export interface KoaApi {
   /** GET /getComments */
   get_comments(semid: string, utdate: string, instrument: string): Promise<KoaComment[]>
   /** POST /setComment: insert or replace the comment on each koaid */
-  set_comment(req: SetCommentRequest): Promise<void>
+  /** Resolves to the author name stored with the comment ('' if the backend sent none). */
+  set_comment(req: SetCommentRequest): Promise<string>
   /** join_semid_room + receive_metadata_event (Socket.IO). Returns the unsubscribe function. */
   subscribe_night(semid: string, utdate: string, on_event: (event: FramesEvent) => void): () => void
   // The night log calls take an instrument only to pick the telescope's KOA database
@@ -93,7 +94,7 @@ const http_api: KoaBackend = {
   },
 
   async set_comment(req) {
-    await post<StatusResponse>('/setComment', req)
+    return (await post<SetCommentResponse>('/setComment', req)).author_name ?? ''
   },
 
   subscribe_night() {

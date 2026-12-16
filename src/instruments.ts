@@ -140,6 +140,16 @@ export const DEFAULT_COLUMNS: KeywordColumn[] = [
   col.airmass,
 ]
 
+/** A header value as the tables show it: numbers to the column's decimals, missing as ''. */
+export const format_value = (kw: KeywordColumn, value: unknown): string => {
+  if (value === null || value === undefined || value === '') return ''
+  if (kw.type === 'number' && kw.decimals !== undefined && typeof value === 'number') return value.toFixed(kw.decimals)
+  return String(value)
+}
+
+/** A column's heading with its units: "Exp time (s)". */
+export const column_heading = (kw: KeywordColumn): string => (kw.units ? `${kw.header} (${kw.units})` : kw.header)
+
 export const columns_for = (instrument: string): KeywordColumn[] =>
   INSTRUMENTS[instrument]?.columns ?? DEFAULT_COLUMNS
 

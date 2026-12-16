@@ -42,10 +42,10 @@ export interface KoaApi {
   // (koak1 or koak2) that koa.night_comments lives in: any of the night's instruments works.
   /** GET /getNightComments: the night's log entries, oldest first */
   get_night_comments(semid: string, utdate: string, instrument: string): Promise<NightComment[]>
-  /** POST /addNightComment */
-  add_night_comment(semid: string, utdate: string, instrument: string, comment: string): Promise<NightComment>
-  /** POST /updateNightComment: only the author may edit */
-  update_night_comment(id: number, instrument: string, comment: string): Promise<NightComment>
+  /** POST /addNightComment. A private entry is seen only by its author and admins. */
+  add_night_comment(semid: string, utdate: string, instrument: string, comment: string, isPrivate: boolean): Promise<NightComment>
+  /** POST /updateNightComment: only the author may edit. isPrivate undefined leaves it as it was. */
+  update_night_comment(id: number, instrument: string, comment: string, isPrivate?: boolean): Promise<NightComment>
   /** POST /deleteNightComment: only the author may delete */
   delete_night_comment(id: number, instrument: string): Promise<void>
 }
@@ -105,12 +105,12 @@ const http_api: KoaBackend = {
     return resp.night_comments ?? []
   },
 
-  async add_night_comment(semid, utdate, instrument, comment) {
-    return (await post<NightCommentResponse>('/addNightComment', { semid, utdate, instrument, comment })).night_comment
+  async add_night_comment(semid, utdate, instrument, comment, isPrivate) {
+    return (await post<NightCommentResponse>('/addNightComment', { semid, utdate, instrument, comment, private: isPrivate })).night_comment
   },
 
-  async update_night_comment(id, instrument, comment) {
-    return (await post<NightCommentResponse>('/updateNightComment', { id, instrument, comment })).night_comment
+  async update_night_comment(id, instrument, comment, isPrivate) {
+    return (await post<NightCommentResponse>('/updateNightComment', { id, instrument, comment, private: isPrivate })).night_comment
   },
 
   async delete_night_comment(id, instrument) {
@@ -126,8 +126,8 @@ export const koa_api: KoaApi = {
   get_comments: (semid, utdate, instrument) => backend.get_comments(semid, utdate, instrument),
   set_comment: (req) => backend.set_comment(req),
   get_night_comments: (semid, utdate, instrument) => backend.get_night_comments(semid, utdate, instrument),
-  add_night_comment: (semid, utdate, instrument, comment) => backend.add_night_comment(semid, utdate, instrument, comment),
-  update_night_comment: (id, instrument, comment) => backend.update_night_comment(id, instrument, comment),
+  add_night_comment: (semid, utdate, instrument, comment, isPrivate) => backend.add_night_comment(semid, utdate, instrument, comment, isPrivate),
+  update_night_comment: (id, instrument, comment, isPrivate) => backend.update_night_comment(id, instrument, comment, isPrivate),
   delete_night_comment: (id, instrument) => backend.delete_night_comment(id, instrument),
   get_frames: async (semid, utdate, instrument, keywords) =>
     (await backend.get_frames(semid, utdate, instrument, keywords)).map(normalize_header_row),

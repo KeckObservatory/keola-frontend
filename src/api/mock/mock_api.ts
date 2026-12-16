@@ -10,7 +10,8 @@ import {
 import type { KoaBackend } from '../koa_api.ts'
 import { generate_night } from './mock_frames.ts'
 import {
-  claim_night_seed, delete_night_comment_row, find_night_comment, get_cursor, insert_night_comment,
+  claim_comments_seed, claim_night_seed, delete_night_comment_row, find_night_comment, get_cursor,
+  insert_comment_as, insert_night_comment,
   select_comments, select_night_comments, set_cursor, update_night_comment_row, upsert_comments,
 } from './mock_store.ts'
 
@@ -49,21 +50,55 @@ const mock_instruments = (semid: string, utdate: string): string[] =>
 const MOCK_OBSERVER = { obsid: 4242, name: 'Mock Observer' }
 const MOCK_OA = { obsid: 1001, name: 'Night Assistant (OA)' }
 
-/** Gives a night that has started an opening entry from the OA, once. */
+// The mock observer isn't an admin, so others' private comments never reach the page.
+// (Pass undefined as the viewer to see what an admin would.)
+const VIEWER = MOCK_OBSERVER.obsid
+
+/**
+ * Gives a night that has started an opening entry from the OA, once, and a private OA note
+ * the mock observer must never see.
+ */
 const seed_night_log = (semid: string, utdate: string) => {
   if (utdate > today_utdate() || !claim_night_seed(semid, utdate)) return
   const opened = dayjs.utc(utdate, 'YYYYMMDD').add(4, 'hour').add(50, 'minute') // 18:50 HST
   insert_night_comment({
     semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.name,
     comment: 'Dome open 18:50 HST. Clear, seeing ~0.7" on the guider, humidity 15%.',
-    created: opened.toISOString(),
+    private: false, created: opened.toISOString(),
   })
+  insert_night_comment({
+    semid, utdate, obsid: MOCK_OA.obsid, author: MOCK_OA.name,
+    comment: 'PRIVATE OA NOTE: should never show for the mock observer.',
+    private: true, created: opened.add(5, 'minute').toISOString(),
+  })
+}
+
+/** Gives a program-night-instrument's frames a public and a private comment by the OA, once. */
+const seed_frame_comments = (semid: string, utdate: string, instrument: string) => {
+  const taken = night_frames(semid, utdate, instrument).slice(0, released_count(semid, utdate, instrument))
+  if (taken.length < 3 || !claim_comments_seed(semid, utdate, instrument)) return
+  const base = { semid, utdate, instrument, obsid: MOCK_OA.obsid }
+  insert_comment_as({ ...base, koaid: taken[1].koaid, comment: 'Guider lost lock mid-exposure.', private: false })
+  insert_comment_as({ ...base, koaid: taken[2].koaid, comment: 'PRIVATE OA NOTE: should never show.', private: true })
+}
+
+/** Like the backend's require_live_night: only today's UT date can be commented on. */
+const require_live_night = (utdate: string) => {
+  if (utdate !== today_utdate()) throw new ApiError(403, `UT ${utdate} is not the live night`)
+}
+
+const require_boolean = (value: unknown, name: string) => {
+  if (value !== undefined && typeof value !== 'boolean') throw new ApiError(400, `${name} must be true or false`)
 }
 
 const own_night_comment = (id: number): NightComment => {
   const row = find_night_comment(id)
   if (!row) throw new ApiError(404, `night comment ${id} not found`)
-  if (row.obsid !== MOCK_OBSERVER.obsid) throw new ApiError(403, 'only the author may change a night comment')
+  if (row.obsid !== MOCK_OBSERVER.obsid) {
+    // like the backend: someone else's private entry doesn't exist, as far as you know
+    if (row.private) throw new ApiError(404, `night comment ${id} not found`)
+    throw new ApiError(403, 'only the author may change a night comment')
+  }
   return row
 }
 
@@ -141,7 +176,8 @@ export const mock_api: KoaBackend = {
   async get_comments(semid, utdate, instrument): Promise<KoaComment[]> {
     require_fields({ semid, utdate, instrument })
     await latency()
-    return select_comments(semid, utdate, instrument)
+    seed_frame_comments(semid, utdate, instrument)
+    return select_comments(semid, utdate, instrument, VIEWER)
   },
 
   async set_comment(req: SetCommentRequest): Promise<void> {
@@ -152,8 +188,10 @@ export const mock_api: KoaBackend = {
     // what the backend should do: the author must be the logged-in observer
     if (req.obsid !== MOCK_OBSERVER.obsid) throw new ApiError(403, `obsid ${req.obsid} is not the session's observer`)
     require_fields({ instrument: req.instrument, semid: req.semid, utdate: req.utdate })
+    require_boolean(req.private, 'private')
+    require_live_night(req.utdate)
     await latency()
-    upsert_comments(req)
+    upsert_comments({ ...req, private: req.private ?? false })
   },
 
   async get_schedule(hstdate, projcode): Promise<TelScheduleEntry[]> {
@@ -201,32 +239,35 @@ export const mock_api: KoaBackend = {
     require_known_instrument(instrument)
     await latency()
     seed_night_log(semid, utdate)
-    return select_night_comments(semid, utdate)
+    return select_night_comments(semid, utdate, VIEWER)
   },
 
-  async add_night_comment(semid, utdate, instrument, comment): Promise<NightComment> {
+  async add_night_comment(semid, utdate, instrument, comment, isPrivate): Promise<NightComment> {
     require_fields({ semid, utdate, instrument, comment: comment?.trim() })
     require_known_instrument(instrument)
+    require_boolean(isPrivate, 'private')
+    require_live_night(utdate)
     await latency()
     return insert_night_comment({
       semid, utdate, obsid: MOCK_OBSERVER.obsid, author: MOCK_OBSERVER.name,
-      comment: comment.trim(), created: new Date().toISOString(),
+      comment: comment.trim(), private: isPrivate ?? false, created: new Date().toISOString(),
     })
   },
 
-  async update_night_comment(id, instrument, comment): Promise<NightComment> {
+  async update_night_comment(id, instrument, comment, isPrivate): Promise<NightComment> {
     require_fields({ id, instrument, comment: comment?.trim() })
     require_known_instrument(instrument)
+    require_boolean(isPrivate, 'private')
     await latency()
-    own_night_comment(id)
-    return update_night_comment_row(id, comment.trim())!
+    require_live_night(own_night_comment(id).utdate)
+    return update_night_comment_row(id, comment.trim(), isPrivate)!
   },
 
   async delete_night_comment(id, instrument): Promise<void> {
     require_fields({ id, instrument })
     require_known_instrument(instrument)
     await latency()
-    own_night_comment(id)
+    require_live_night(own_night_comment(id).utdate)
     delete_night_comment_row(id)
   },
 }

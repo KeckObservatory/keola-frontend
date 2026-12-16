@@ -34,15 +34,21 @@ export interface HeaderRow {
   [keyword: string]: HeaderValue | undefined
 }
 
-/** One row of koa.comments (koa_comments.sql). One comment per koaid. */
+/**
+ * One row of koa.comments (koa_comments.sql). Each observer has their own comment on a
+ * frame (unique on koaid + obsid). getComments sends the public ones and the observer's own
+ * private ones; an admin gets all of them.
+ */
 export interface KoaComment {
   koaid: string
   semid: string
   utdate: string
   instrument: string
   comment: string
-  /** author: observer id of whoever last saved the comment */
-  obsid?: number
+  /** the author's observer id */
+  obsid: number
+  /** only the author and admins see it */
+  private?: boolean
   created?: string
   last_mod?: string
 }
@@ -58,6 +64,7 @@ export interface NightComment {
   obsid: number      // author's observer id
   author: string     // author's name, as it was when written
   comment: string
+  private?: boolean  // only the author and admins see it
   created: string    // ISO 8601 UTC
   last_mod: string   // ISO 8601 UTC; differs from created once edited
 }
@@ -70,9 +77,14 @@ export interface NightCommentResponse extends StatusResponse {
   night_comment: NightComment
 }
 
-/** Body of POST /setComment. The same comment is written for every koaid. */
+/**
+ * Body of POST /setComment: the observer's own comment, written to every koaid. An empty
+ * comment deletes theirs.
+ */
 export interface SetCommentRequest {
   comment: string
+  /** only the author and admins see it */
+  private: boolean
   /** author's observer id. The backend should check it is the session's observer. */
   obsid: number
   koaids: string[]

@@ -5,28 +5,34 @@ import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
+import Checkbox from '@mui/material/Checkbox'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import TextField from '@mui/material/TextField'
 
 interface Props {
   open: boolean
   count: number
   onClose: () => void
-  onSave: (comment: string) => Promise<void>
+  onSave: (comment: string, isPrivate: boolean) => Promise<void>
 }
 
-/** Writes one comment to every selected frame (setComment takes a list of koaids). */
+/** Writes your comment to every selected frame (setComment takes a list of koaids). */
 export function BulkCommentDialog({ open, count, onClose, onSave }: Props) {
   const [comment, setComment] = React.useState('')
+  const [isPrivate, setIsPrivate] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
 
   React.useEffect(() => {
-    if (open) setComment('')
+    if (open) {
+      setComment('')
+      setIsPrivate(false)
+    }
   }, [open])
 
   const handleSave = async () => {
     setSaving(true)
     try {
-      await onSave(comment.trim())
+      await onSave(comment.trim(), isPrivate)
       onClose()
     } catch {
       // onSave reports the error; leave the dialog open so the comment isn't lost
@@ -40,7 +46,8 @@ export function BulkCommentDialog({ open, count, onClose, onSave }: Props) {
       <DialogTitle>Comment on {count} frame{count === 1 ? '' : 's'}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
-          This replaces any comment the selected frames already have.
+          This replaces your comment on the selected frames (an empty comment removes it).
+          Other observers' comments are not changed.
         </DialogContentText>
         <TextField
           autoFocus
@@ -50,6 +57,11 @@ export function BulkCommentDialog({ open, count, onClose, onSave }: Props) {
           label="Comment"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
+        />
+        <FormControlLabel
+          sx={{ mt: 1 }}
+          control={<Checkbox checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} />}
+          label="Private: only you (and admins) can see it"
         />
       </DialogContent>
       <DialogActions>

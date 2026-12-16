@@ -31,6 +31,28 @@ it. **Tonight** goes back. Past nights are read-only: their frames, frame commen
 night log are shown, but only tonight's (the live night's) can be commented on, added to,
 edited or deleted.
 
+**Private comments.** Frame comments and night log entries can be private: only their author
+and admins see them (the backend leaves others' private comments out of `getComments` and
+`getNightComments`). Each observer has their own comment on a frame. The table's **Your
+comment** column is yours, with a lock button to make it private; **Other comments** shows
+everyone else's you can see, and only appears when a frame has some. The night log and the
+bulk comment dialog have a **Private** checkbox.
+
+The PDF button saves the whole night: the night log, then every instrument's frames (all of
+them, oldest first) with their comments and authors, in landscape. It opens the browser's
+print dialog on that report (`src/components/night_report.tsx`); choose "Save as PDF". The
+suggested file name is `keola_<semid>_<utdate>`. Printing through the browser, rather than
+building the PDF in JavaScript, keeps any character observers type (″, λ, accented names).
+
+The CSV button downloads the whole night as one file, `keola_<semid>_<utdate>.csv`
+(`src/night_csv.ts`): a row per frame comment (a frame without one gets a single row, a frame
+several observers commented on gets one each) and per night log entry, in UT time order. `record`
+says which (`frame` or `night log`), then `instrument`, `koaid`, `utdatetime`, every
+keyword any of the night's tables shows (FITS names and raw values; blank where an
+instrument's table doesn't show it, and units can differ between instruments, e.g. ITIME),
+`comment`, `author` (night log only), `author_obsid` and `private`. It starts with a UTF-8 byte order
+mark so Excel reads it correctly.
+
 URL parameters: `semid` (e.g. `2026B_K123`), `utdate` (UT date `YYYYMMDD` of the night,
 default today UT, so a link can open a past night), `darkState` (0/1).
 
@@ -54,12 +76,12 @@ default today UT, so a link can open a past night), `darkState` (0/1).
 |---|---|
 | Which instruments a night has | `GET /schedule/getSchedule?date=<HST night>&projcode=<semid's project code>` (the schedule service, `VITE_SCHEDULE_API_BASE`). Entries from the semid's semester give the instruments, as base names (`HIRESr` → `HIRES`). Tonight, the session's instruments stand in if the schedule has none |
 | Open a night | `GET /getFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
-| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, obsid, koaids[], instrument, semid, utdate}`. `obsid` is the author and must be the logged-in observer (403 otherwise) |
+| Edit a comment, or comment on selected rows | `POST /setComment` `{comment, private, obsid, koaids[], instrument, semid, utdate}`. Each observer has their own comment on a frame; this saves yours (an empty comment deletes it). `obsid` is the author and must be the logged-in observer (403 otherwise) |
 | Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
 | Open a night's log | `GET /getNightComments?semid&utdate&instrument` → `{status, night_comments: [...]}` |
-| Add to the night log | `POST /addNightComment` `{semid, utdate, instrument, comment}` → `{status, night_comment}` |
-| Edit / delete your entry | `POST /updateNightComment` `{id, instrument, comment}`, `POST /deleteNightComment` `{id, instrument}`. In all four night log calls `instrument` only picks the telescope's KOA database (koak1 or koak2); the page sends the night's first scheduled instrument, and has no night log when the program isn't on the schedule |
+| Add to the night log | `POST /addNightComment` `{semid, utdate, instrument, comment, private}` → `{status, night_comment}` |
+| Edit / delete your entry | `POST /updateNightComment` `{id, instrument, comment, private}`, `POST /deleteNightComment` `{id, instrument}`. In all four night log calls `instrument` only picks the telescope's KOA database (koak1 or koak2); the page sends the night's first scheduled instrument, and has no night log when the program isn't on the schedule |
 
 The tables are in OperationAPIs: `observing/koa_comments.sql` (`koa.comments`, with an
 `obsid` author column) and `observing/koa_night_comments.sql` (`koa.night_comments`). A night
@@ -104,6 +126,9 @@ and a program for it in `mock_schedule()` in `src/api/mock/mock_api.ts`.
   `receive_metadata_event` and flashes in the table.
 - The first time a night that has started is opened, the mock adds one night-log entry
   from "Night Assistant (OA)", which you can't edit, next to your own (you are "Mock Observer").
-- Stored keys: `keola_mock_comments` (the comments table), `keola_mock_night_comments`
+  The OA also leaves a private night-log entry and, on each instrument with three or more
+  frames, a public and a private frame comment. The mock observer (obsid 4242) isn't an
+  admin, so the private ones must never appear: a quick check that hiding works.
+- Stored keys: `keola_mock_comments_v2` (the comments table, one per koaid and observer), `keola_mock_night_comments`
   (the night_comments table), `keola_mock_night_seeded` (nights already given an OA entry)
   and `keola_mock_cursors` (how far tonight has got). Clear them to start over.

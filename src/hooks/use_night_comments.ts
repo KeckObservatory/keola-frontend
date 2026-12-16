@@ -9,8 +9,9 @@ export interface NightComments {
   loading: boolean
   error?: string
   reload: () => void
-  add: (comment: string) => Promise<void>
-  update: (id: number, comment: string) => Promise<void>
+  /** a private entry is seen only by its author and admins */
+  add: (comment: string, isPrivate: boolean) => Promise<void>
+  update: (id: number, comment: string, isPrivate: boolean) => Promise<void>
   remove: (id: number) => Promise<void>
 }
 
@@ -50,16 +51,16 @@ export const useNightComments = (semid: string | undefined, utdate: string, inst
     return () => { cancelled = true }
   }, [semid, utdate, instrument, reloadKey, reloadCount])
 
-  const add = React.useCallback(async (comment: string) => {
+  const add = React.useCallback(async (comment: string, isPrivate: boolean) => {
     if (!semid) throw new Error('no program selected')
     require_tonight(utdate)
-    const row = await koa_api.add_night_comment(semid, utdate, require_instrument(instrument), comment)
+    const row = await koa_api.add_night_comment(semid, utdate, require_instrument(instrument), comment, isPrivate)
     setEntries((prev) => [...prev, row].sort(by_created))
   }, [semid, utdate, instrument])
 
-  const update = React.useCallback(async (id: number, comment: string) => {
+  const update = React.useCallback(async (id: number, comment: string, isPrivate: boolean) => {
     require_tonight(utdate)
-    const row = await koa_api.update_night_comment(id, require_instrument(instrument), comment)
+    const row = await koa_api.update_night_comment(id, require_instrument(instrument), comment, isPrivate)
     setEntries((prev) => prev.map((e) => (e.id === id ? row : e)))
   }, [utdate, instrument])
 

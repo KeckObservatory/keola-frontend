@@ -8,6 +8,8 @@ import TextField from '@mui/material/TextField'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import RefreshIcon from '@mui/icons-material/Refresh'
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
+import TableViewIcon from '@mui/icons-material/TableView'
 import SensorsIcon from '@mui/icons-material/Sensors'
 import SensorsOffIcon from '@mui/icons-material/SensorsOff'
 import { DatePicker } from '@mui/x-date-pickers/DatePicker'
@@ -33,6 +35,10 @@ interface Props {
   isTonight: boolean
   loading: boolean
   onRefresh: () => void
+  /** opens the print dialog on the whole-night report; undefined while there is nothing to save */
+  onSavePdf?: () => void
+  /** downloads the whole night as CSV; undefined while there is nothing to save */
+  onSaveCsv?: () => void
 }
 
 export function NightControls(props: Props) {
@@ -107,6 +113,20 @@ export function NightControls(props: Props) {
             <Chip icon={<SensorsOffIcon />} label="Not live" size="small" variant="outlined" />
           </Tooltip>
         )}
+        <Tooltip title="Save the whole night as a PDF: choose “Save as PDF” in the print dialog">
+          <span>
+            <IconButton onClick={props.onSavePdf} disabled={!props.onSavePdf || props.loading} aria-label="save night as PDF">
+              <PictureAsPdfIcon />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title="Save the whole night as a CSV: every frame and night log entry, in time order">
+          <span>
+            <IconButton onClick={props.onSaveCsv} disabled={!props.onSaveCsv || props.loading} aria-label="save night as CSV">
+              <TableViewIcon />
+            </IconButton>
+          </span>
+        </Tooltip>
         <Tooltip title="Reload frames and comments">
           <span>
             <IconButton onClick={props.onRefresh} disabled={props.loading || !props.semid} aria-label="refresh">

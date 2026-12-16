@@ -24,6 +24,9 @@ import { TopBar } from './components/top_bar.tsx'
 import { NightControls } from './components/night_controls.tsx'
 import { InstrumentTable } from './components/instrument_table.tsx'
 import { NightLog } from './components/night_log.tsx'
+import { NightReport, SCREEN_ONLY_CLASS } from './components/night_report.tsx'
+import { download_text, night_csv } from './night_csv.ts'
+import { has_comment } from './comments.ts'
 
 interface SnackbarMessage {
   message: string
@@ -73,105 +76,143 @@ function App() {
 
   const onError = React.useCallback((message: string) => setSnackbar({ message, severity: 'error' }), [])
 
+  // Save as PDF: render the whole-night report, open the print dialog, and drop the report
+  // again once the dialog closes. The document title becomes the PDF's suggested file name.
+  const [printing, setPrinting] = React.useState(false)
+  React.useEffect(() => {
+    if (!printing) return
+    const title = document.title
+    document.title = `keola_${semid}_${utdate}`
+    const done = () => setPrinting(false)
+    window.addEventListener('afterprint', done)
+    const timer = setTimeout(() => window.print()) // after the report has rendered
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('afterprint', done)
+      document.title = title
+    }
+  }, [printing, semid, utdate])
+
   // A table per instrument that has frames that night, in the order the schedule lists them.
   const withFrames = instruments.filter((inst) => (log.frames[inst]?.length ?? 0) > 0)
   const withoutFrames = instruments.filter((inst) => !withFrames.includes(inst))
   const loadedOnce = Object.keys(log.frames).length > 0 || !!log.error
+  const canSave = !!semid && loadedOnce && (withFrames.length > 0 || nightComments.entries.length > 0)
+  const saveCsv = () => download_text(
+    night_csv({ instruments, frames: log.frames, comments: log.comments, nightComments: nightComments.entries }),
+    `keola_${semid}_${utdate}.csv`,
+  )
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <TopBar username={session?.name ?? ''} darkState={darkState} onThemeChange={() => setDarkState(!darkState)} />
-      {log.loading && <LinearProgress sx={{ position: 'sticky', top: 64, zIndex: 1100 }} />}
-      <Box sx={{ maxWidth: 1800, mx: 'auto', p: 2 }}>
-        <Stack spacing={2}>
-          <Paper sx={{ p: 2 }}>
-            <NightControls
-              semids={session?.semids ?? []}
-              programs={session?.programs}
-              programsReady={!!session || !!sessionError}
-              semid={semid}
-              onSemidChange={(value) => setSemidParam(value)}
-              instruments={instruments}
-              utdate={utdate}
-              onUtdateChange={setUtdate}
-              today={today}
-              live={koa_api.live_updates}
-              isTonight={isTonight}
-              loading={log.loading}
-              onRefresh={refresh}
-            />
-          </Paper>
+      {printing && semid && (
+        <NightReport
+          semid={semid}
+          utdate={utdate}
+          instruments={instruments}
+          frames={log.frames}
+          comments={log.comments}
+          nightComments={nightComments.entries}
+          obsid={session?.obsid}
+          observerName={session?.name}
+        />
+      )}
+      <div className={SCREEN_ONLY_CLASS}>
+        <TopBar username={session?.name ?? ''} darkState={darkState} onThemeChange={() => setDarkState(!darkState)} />
+        {log.loading && <LinearProgress sx={{ position: 'sticky', top: 64, zIndex: 1100 }} />}
+        <Box sx={{ maxWidth: 1800, mx: 'auto', p: 2 }}>
+          <Stack spacing={2}>
+            <Paper sx={{ p: 2 }}>
+              <NightControls
+                semids={session?.semids ?? []}
+                programs={session?.programs}
+                programsReady={!!session || !!sessionError}
+                semid={semid}
+                onSemidChange={(value) => setSemidParam(value)}
+                instruments={instruments}
+                utdate={utdate}
+                onUtdateChange={setUtdate}
+                today={today}
+                live={koa_api.live_updates}
+                isTonight={isTonight}
+                loading={log.loading}
+                onRefresh={refresh}
+                onSavePdf={canSave ? () => setPrinting(true) : undefined}
+                onSaveCsv={canSave ? saveCsv : undefined}
+              />
+            </Paper>
 
-          {sessionError && <Alert severity="error">Could not load your session: {sessionError}</Alert>}
-          {log.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{log.error}</Alert>}
-          {night.error && (
-            <Alert severity="warning">Could not read the telescope schedule: {night.error}</Alert>
-          )}
-          {notScheduled && (
-            <Alert severity="info">
-              {semid} is not on the telescope schedule {isTonight ? 'tonight' : `for the night of ${dayjs.utc(utdate, config.utdate_format).subtract(1, 'day').format('ddd YYYY-MM-DD')} HST`}, so there are no instruments to show frames for.
-            </Alert>
-          )}
-          {session && !semid && (
-            <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
-          )}
+            {sessionError && <Alert severity="error">Could not load your session: {sessionError}</Alert>}
+            {log.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{log.error}</Alert>}
+            {night.error && (
+              <Alert severity="warning">Could not read the telescope schedule: {night.error}</Alert>
+            )}
+            {notScheduled && (
+              <Alert severity="info">
+                {semid} is not on the telescope schedule {isTonight ? 'tonight' : `for the night of ${dayjs.utc(utdate, config.utdate_format).subtract(1, 'day').format('ddd YYYY-MM-DD')} HST`}, so there are no instruments to show frames for.
+              </Alert>
+            )}
+            {session && !semid && (
+              <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
+            )}
 
-          {semid && logInstrument && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}
+            {semid && logInstrument && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}
 
-          {semid && !notScheduled && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
+            {semid && !notScheduled && !loadedOnce && <Skeleton variant="rectangular" height={400} />}
 
-          {semid && loadedOnce && withFrames.length === 0 && !log.loading && (
-            <Alert severity="info">
-              No frames for {semid} {nightText}{isTonight ? ' yet' : ''}.
-            </Alert>
-          )}
+            {semid && loadedOnce && withFrames.length === 0 && !log.loading && (
+              <Alert severity="info">
+                No frames for {semid} {nightText}{isTonight ? ' yet' : ''}.
+              </Alert>
+            )}
 
-          {semid && withFrames.map((instrument) => {
-            const frames = log.frames[instrument]
-            const commented = frames.filter((row) => log.comments[row.koaid]?.comment).length
-            const telnr = INSTRUMENTS[instrument]?.telnr
-            return (
-              <Paper key={instrument} variant="outlined" sx={{ p: 1.5 }}>
-                <Stack direction="row" spacing={1.5} alignItems="baseline" sx={{ mb: 1, px: 0.5 }}>
-                  <Typography variant="h6" component="h2">{instrument}</Typography>
-                  {telnr && <Typography variant="body2" color="text.secondary">Keck {telnr === 1 ? 'I' : 'II'}</Typography>}
-                  <Chip size="small" label={`${frames.length} frames`} />
-                  <Chip size="small" variant="outlined" label={`${commented} commented`} />
-                </Stack>
-                <InstrumentTable
-                  instrument={instrument}
-                  semid={semid}
-                  utdate={utdate}
-                  frames={frames}
-                  comments={log.comments}
-                  newKoaids={log.newKoaids}
-                  onSaveComment={log.saveComment}
-                  obsid={session?.obsid}
-                  onError={onError}
-                  readOnly={!isTonight}
-                />
-              </Paper>
-            )
-          })}
+            {semid && withFrames.map((instrument) => {
+              const frames = log.frames[instrument]
+              const commented = frames.filter((row) => has_comment(log.comments[row.koaid])).length
+              const telnr = INSTRUMENTS[instrument]?.telnr
+              return (
+                <Paper key={instrument} variant="outlined" sx={{ p: 1.5 }}>
+                  <Stack direction="row" spacing={1.5} alignItems="baseline" sx={{ mb: 1, px: 0.5 }}>
+                    <Typography variant="h6" component="h2">{instrument}</Typography>
+                    {telnr && <Typography variant="body2" color="text.secondary">Keck {telnr === 1 ? 'I' : 'II'}</Typography>}
+                    <Chip size="small" label={`${frames.length} frames`} />
+                    <Chip size="small" variant="outlined" label={`${commented} commented`} />
+                  </Stack>
+                  <InstrumentTable
+                    instrument={instrument}
+                    semid={semid}
+                    utdate={utdate}
+                    frames={frames}
+                    comments={log.comments}
+                    newKoaids={log.newKoaids}
+                    onSaveComment={log.saveComment}
+                    obsid={session?.obsid}
+                    onError={onError}
+                    readOnly={!isTonight}
+                  />
+                </Paper>
+              )
+            })}
 
-          {semid && loadedOnce && withFrames.length > 0 && withoutFrames.length > 0 && (
-            <Typography variant="body2" color="text.secondary">
-              No frames {nightText} from: {withoutFrames.join(', ')}
-            </Typography>
-          )}
-        </Stack>
-      </Box>
-      <Snackbar
-        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-        autoHideDuration={5000}
-        open={!!snackbar}
-        onClose={() => setSnackbar(undefined)}
-      >
-        <Alert onClose={() => setSnackbar(undefined)} severity={snackbar?.severity} variant="filled" sx={{ width: '100%' }}>
-          {snackbar?.message}
-        </Alert>
-      </Snackbar>
+            {semid && loadedOnce && withFrames.length > 0 && withoutFrames.length > 0 && (
+              <Typography variant="body2" color="text.secondary">
+                No frames {nightText} from: {withoutFrames.join(', ')}
+              </Typography>
+            )}
+          </Stack>
+        </Box>
+        <Snackbar
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+          autoHideDuration={5000}
+          open={!!snackbar}
+          onClose={() => setSnackbar(undefined)}
+        >
+          <Alert onClose={() => setSnackbar(undefined)} severity={snackbar?.severity} variant="filled" sx={{ width: '100%' }}>
+            {snackbar?.message}
+          </Alert>
+        </Snackbar>
+      </div>
     </ThemeProvider>
   )
 }

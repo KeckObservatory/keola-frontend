@@ -1,6 +1,7 @@
 import React from 'react'
 import { FramesEvent, koa_api } from '../api/koa_api.ts'
-import { HeaderRow, KoaComment } from '../api/types.ts'
+import { HeaderRow } from '../api/types.ts'
+import { FrameComments } from '../comments.ts'
 import { keywords_for } from '../instruments.ts'
 import { config } from '../config.ts'
 import dayjs from '../dayjs_setup.ts'
@@ -8,15 +9,15 @@ import dayjs from '../dayjs_setup.ts'
 export interface NightLog {
   /** frames per instrument, in the order the backend returned them */
   frames: Record<string, HeaderRow[]>
-  /** comments keyed by koaid */
-  comments: Record<string, KoaComment>
+  /** the comments the page can see, by koaid: one per observer */
+  comments: FrameComments
   loading: boolean
   error?: string
   /** koaids that arrived through a live event since the night was loaded */
   newKoaids: Set<string>
   reload: () => void
-  /** setComment, then update the local copy so every table shows it */
-  saveComment: (instrument: string, koaids: string[], comment: string) => Promise<void>
+  /** setComment (the observer's own comment; empty deletes it), then update the local copy */
+  saveComment: (instrument: string, koaids: string[], comment: string, isPrivate: boolean) => Promise<void>
 }
 
 const instrument_of_event = (event: FramesEvent, known: string[]): string | undefined => {
@@ -32,7 +33,7 @@ const instrument_of_event = (event: FramesEvent, known: string[]): string | unde
  *  and keeps them current from the live metadata events. */
 export const useNightLog = (semid: string | undefined, utdate: string, instruments: string[], obsid?: number): NightLog => {
   const [frames, setFrames] = React.useState<Record<string, HeaderRow[]>>({})
-  const [comments, setComments] = React.useState<Record<string, KoaComment>>({})
+  const [comments, setComments] = React.useState<FrameComments>({})
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string>()
   const [newKoaids, setNewKoaids] = React.useState<Set<string>>(new Set())
@@ -60,7 +61,7 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
       }))
       if (cancelled) return
       const nextFrames: Record<string, HeaderRow[]> = {}
-      const nextComments: Record<string, KoaComment> = {}
+      const nextComments: FrameComments = {}
       const errors: string[] = []
       results.forEach((result, idx) => {
         if (result.status === 'rejected') {
@@ -68,7 +69,7 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
           return
         }
         nextFrames[result.value.instrument] = result.value.rows
-        result.value.cmts.forEach((c) => { nextComments[c.koaid] = c })
+        result.value.cmts.forEach((c) => { (nextComments[c.koaid] ??= []).push(c) })
       })
       setFrames(nextFrames)
       setComments(nextComments)
@@ -96,16 +97,20 @@ export const useNightLog = (semid: string | undefined, utdate: string, instrumen
     })
   }, [semid, utdate, instrumentsKey])
 
-  const saveComment = React.useCallback(async (instrument: string, koaids: string[], comment: string) => {
+  const saveComment = React.useCallback(async (instrument: string, koaids: string[], comment: string, isPrivate: boolean) => {
     if (!semid) throw new Error('no program selected')
     // the page only shows comment fields tonight; this keeps any other caller to that too
     if (utdate !== dayjs.utc().format(config.utdate_format)) throw new Error('only tonight\'s frames can be commented on')
     if (obsid === undefined) throw new Error('your observer id is not known yet (the session has not loaded)')
-    await koa_api.set_comment({ comment, obsid, koaids, instrument, semid, utdate })
+    await koa_api.set_comment({ comment, private: isPrivate, obsid, koaids, instrument, semid, utdate })
+    // replace the observer's own comment on each frame; other observers' stay as they are
     setComments((prev) => {
       const next = { ...prev }
       koaids.forEach((koaid) => {
-        next[koaid] = { ...(prev[koaid] ?? { koaid, semid, utdate, instrument }), comment, obsid }
+        const others = (prev[koaid] ?? []).filter((c) => c.obsid !== obsid)
+        next[koaid] = comment
+          ? [...others, { koaid, semid, utdate, instrument, comment, obsid, private: isPrivate }]
+          : others
       })
       return next
     })

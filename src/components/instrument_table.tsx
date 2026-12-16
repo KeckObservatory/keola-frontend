@@ -16,36 +16,31 @@ import {
   GridToolbarQuickFilter,
   GridColumnVisibilityModel,
 } from '@mui/x-data-grid'
+import Tooltip from '@mui/material/Tooltip'
+import Typography from '@mui/material/Typography'
 import { HeaderRow, KoaComment } from '../api/types.ts'
-import { columns_for, KeywordColumn } from '../instruments.ts'
+import { FrameComments, author_label, others_comments, own_comment } from '../comments.ts'
+import { column_heading, columns_for, format_value, KeywordColumn } from '../instruments.ts'
 import { config } from '../config.ts'
-import { CommentCell, ReadOnlyComment } from './comment_cell.tsx'
+import { CommentCell, PrivateMark, ReadOnlyComment } from './comment_cell.tsx'
 import { BulkCommentDialog } from './bulk_comment_dialog.tsx'
 
-export type FrameRow = HeaderRow & { comment: string, comment_obsid?: number }
+/** A frame with your comment on it. (Other observers' comments are looked up by koaid.) */
+export type FrameRow = HeaderRow & { comment: string, comment_private: boolean }
 
 const PINNED_CLASS = 'keola-pinned-right'
 const NEW_ROW_CLASS = 'keola-new-row'
 
-const author_label = (author: number | undefined, me: number | undefined) =>
-  author === undefined ? undefined : author === me ? 'you' : `observer ${author}`
-
 const to_grid_column = (kw: KeywordColumn): GridColDef<FrameRow> => ({
   field: kw.keyword,
-  headerName: kw.units ? `${kw.header} (${kw.units})` : kw.header,
+  headerName: column_heading(kw),
   description: `${kw.keyword.toUpperCase()}: ${kw.description}`,
   type: kw.type,
   // room for the heading plus the sort and menu icons, so headings aren't cut off
   width: Math.max(kw.width ?? 100, (kw.units ? kw.header.length + kw.units.length + 3 : kw.header.length) * 8 + 60),
   // number columns right-align by default; keep the header with them
   headerAlign: kw.type === 'number' ? 'right' : 'left',
-  valueFormatter: (value: unknown) => {
-    if (value === null || value === undefined || value === '') return ''
-    if (kw.type === 'number' && kw.decimals !== undefined && typeof value === 'number') {
-      return value.toFixed(kw.decimals)
-    }
-    return String(value)
-  },
+  valueFormatter: (value: unknown) => format_value(kw, value),
 })
 
 interface ToolbarProps {
@@ -89,11 +84,11 @@ interface Props {
   semid: string
   utdate: string
   frames: HeaderRow[]
-  comments: Record<string, KoaComment>
+  comments: FrameComments
   newKoaids: Set<string>
-  onSaveComment: (instrument: string, koaids: string[], comment: string) => Promise<void>
+  onSaveComment: (instrument: string, koaids: string[], comment: string, isPrivate: boolean) => Promise<void>
   onError: (message: string) => void
-  /** the logged-in observer, to show "you" as a comment's author */
+  /** the logged-in observer: their comment is the editable one */
   obsid?: number
   /** a past night: comments are shown but can't be added or changed */
   readOnly: boolean
@@ -107,9 +102,22 @@ export function InstrumentTable(props: Props) {
   const [visibility, setVisibility] = React.useState<GridColumnVisibilityModel>({ koaid: false, utdatetime: false })
 
   const rows: FrameRow[] = React.useMemo(
-    () => frames.map((row) => ({ ...row, comment: comments[row.koaid]?.comment ?? '', comment_obsid: comments[row.koaid]?.obsid })),
-    [frames, comments],
+    () => frames.map((row) => {
+      const mine = own_comment(comments[row.koaid], obsid)
+      return { ...row, comment: mine?.comment ?? '', comment_private: !!mine?.private }
+    }),
+    [frames, comments, obsid],
   )
+  // other observers' comments by koaid; their column only appears when some frame has any
+  const others = React.useMemo(() => {
+    const byKoaid = new Map<string, KoaComment[]>()
+    frames.forEach((row) => {
+      const list = others_comments(comments[row.koaid], obsid)
+      if (list.length) byKoaid.set(row.koaid, list)
+    })
+    return byKoaid
+  }, [frames, comments, obsid])
+  const anyOthers = others.size > 0
 
   // Drop selected koaids that are no longer in the table (night or program changed).
   React.useEffect(() => {
@@ -120,9 +128,9 @@ export function InstrumentTable(props: Props) {
     })
   }, [frames])
 
-  const commitOne = React.useCallback(async (koaid: string, comment: string) => {
+  const commitOne = React.useCallback(async (koaid: string, comment: string, isPrivate: boolean) => {
     try {
-      await onSaveComment(instrument, [koaid], comment)
+      await onSaveComment(instrument, [koaid], comment, isPrivate)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       onError(`Comment on ${koaid} was not saved: ${msg}`)
@@ -134,26 +142,54 @@ export function InstrumentTable(props: Props) {
     { field: 'koaid', headerName: 'KOAID', description: 'Unique identifier for each file', width: 230 },
     { field: 'utdatetime', headerName: 'UT date/time', description: 'Combined DATE_OBS and UT', width: 170 },
     ...columns_for(instrument).map(to_grid_column),
+    ...(anyOthers ? [{
+      field: 'others',
+      headerName: 'Other comments',
+      description: 'Other observers\' comments on this frame (private ones are only shown to admins)',
+      width: 240,
+      sortable: false,
+      filterable: false,
+      // for the quick filter and CSV export
+      valueGetter: (_: unknown, row: FrameRow) => (others.get(row.koaid) ?? [])
+        .map((c) => `${author_label(c.obsid, obsid)}${c.private ? ' (private)' : ''}: ${c.comment}`).join('; '),
+      renderCell: (params: { row: FrameRow }) => {
+        const list = others.get(params.row.koaid)
+        if (!list) return null
+        return (
+          <Tooltip
+            placement="left"
+            title={<>{list.map((c) => <div key={c.obsid}>{author_label(c.obsid, obsid)}{c.private ? ' (private)' : ''}: {c.comment}</div>)}</>}
+          >
+            <Typography variant="inherit" noWrap sx={{ color: 'text.secondary' }}>
+              {list.map((c, i) => (
+                <span key={c.obsid}>
+                  {i > 0 && '; '}
+                  {c.private && <PrivateMark />}
+                  {c.comment}
+                </span>
+              ))}
+            </Typography>
+          </Tooltip>
+        )
+      },
+    } as GridColDef<FrameRow>] : []),
     {
       field: 'comment',
-      headerName: 'Comment',
+      headerName: 'Your comment',
       description: readOnly
-        ? 'Comments on this frame. Only tonight\'s frames can be commented on.'
-        : 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes.',
+        ? 'Your comment on this frame. Only tonight\'s frames can be commented on.'
+        : 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes. The lock makes it private: only you (and admins) see it.',
       flex: 1,
       minWidth: config.comment_column_min_width,
       cellClassName: PINNED_CLASS,
       headerClassName: PINNED_CLASS,
       disableColumnMenu: false,
       hideable: false,
-      renderCell: (params) => {
-        const author = params.row.comment ? author_label(params.row.comment_obsid, obsid) : undefined
-        return readOnly
-          ? <ReadOnlyComment value={params.row.comment} author={author} />
-          : <CommentCell koaid={params.row.koaid} value={params.row.comment} author={author} onCommit={commitOne} />
-      },
+      renderCell: (params) => readOnly
+        ? <ReadOnlyComment value={params.row.comment} isPrivate={params.row.comment_private} />
+        : <CommentCell koaid={params.row.koaid} value={params.row.comment} isPrivate={params.row.comment_private} onCommit={commitOne} />,
     },
-  ], [instrument, commitOne, obsid, readOnly])
+  ], [instrument, commitOne, obsid, readOnly, anyOthers, others])
 
   // Leaving tonight for a past night drops the selection (and closes the bulk dialog).
   React.useEffect(() => {
@@ -225,9 +261,9 @@ export function InstrumentTable(props: Props) {
         open={bulkOpen}
         count={selection.length}
         onClose={() => setBulkOpen(false)}
-        onSave={async (comment) => {
+        onSave={async (comment, isPrivate) => {
           try {
-            await onSaveComment(instrument, selection.map(String), comment)
+            await onSaveComment(instrument, selection.map(String), comment, isPrivate)
             setSelection([])
           } catch (e) {
             onError(`Comments were not saved: ${e instanceof Error ? e.message : String(e)}`)

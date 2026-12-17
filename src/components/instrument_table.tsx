@@ -28,7 +28,13 @@ import { BulkCommentDialog } from './bulk_comment_dialog.tsx'
 /** A frame with your comment on it. (Other observers' comments are looked up by koaid.) */
 export type FrameRow = HeaderRow & { comment: string, comment_private: boolean }
 
+// The comment columns stick to the right edge: other observers' comments rightmost, yours
+// just left of them. EDGE is the leftmost pinned column, which casts the shadow.
 const PINNED_CLASS = 'keola-pinned-right'
+const PINNED_EDGE_CLASS = 'keola-pinned-edge'
+const PINNED_OTHERS_CLASS = 'keola-pinned-others'
+const PINNED_COMMENT_CLASS = 'keola-pinned-comment'
+const OTHERS_DEFAULT_WIDTH = 240
 const NEW_ROW_CLASS = 'keola-new-row'
 
 const to_grid_column = (kw: KeywordColumn): GridColDef<FrameRow> => ({
@@ -100,6 +106,8 @@ export function InstrumentTable(props: Props) {
   const [bulkOpen, setBulkOpen] = React.useState(false)
   const [sortModel, setSortModel] = React.useState<GridSortModel>([{ field: 'utdatetime', sort: 'desc' }])
   const [visibility, setVisibility] = React.useState<GridColumnVisibilityModel>({ koaid: false, utdatetime: false })
+  // kept here so a resized Other comments column keeps its width, and your comment column stays beside it
+  const [othersWidth, setOthersWidth] = React.useState(OTHERS_DEFAULT_WIDTH)
 
   const rows: FrameRow[] = React.useMemo(
     () => frames.map((row) => {
@@ -118,6 +126,12 @@ export function InstrumentTable(props: Props) {
     return byKoaid
   }, [frames, comments, obsid])
   const anyOthers = others.size > 0
+  const othersShown = anyOthers && visibility.others !== false
+  const pinnedClasses = (field: 'comment' | 'others') => [
+    PINNED_CLASS,
+    field === 'others' ? PINNED_OTHERS_CLASS : PINNED_COMMENT_CLASS,
+    field === 'comment' ? PINNED_EDGE_CLASS : '',
+  ].join(' ')
 
   // Drop selected koaids that are no longer in the table (night or program changed).
   React.useEffect(() => {
@@ -142,11 +156,29 @@ export function InstrumentTable(props: Props) {
     { field: 'koaid', headerName: 'KOAID', description: 'Unique identifier for each file', width: 230 },
     { field: 'utdatetime', headerName: 'UT date/time', description: 'Combined DATE_OBS and UT', width: 170 },
     ...columns_for(instrument).map(to_grid_column),
+    {
+      field: 'comment',
+      headerName: 'Your comment',
+      description: readOnly
+        ? 'Your comment on this frame. Only tonight\'s frames can be commented on.'
+        : 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes. The lock makes it private: only you (and admins) see it.',
+      flex: 1,
+      minWidth: config.comment_column_min_width,
+      cellClassName: pinnedClasses('comment'),
+      headerClassName: pinnedClasses('comment'),
+      disableColumnMenu: false,
+      hideable: false,
+      renderCell: (params) => readOnly
+        ? <ReadOnlyComment value={params.row.comment} isPrivate={params.row.comment_private} />
+        : <CommentCell koaid={params.row.koaid} value={params.row.comment} isPrivate={params.row.comment_private} onCommit={commitOne} />,
+    },
     ...(anyOthers ? [{
       field: 'others',
       headerName: 'Other comments',
       description: 'Other observers\' comments on this frame (private ones are only shown to admins)',
-      width: 240,
+      width: othersWidth,
+      cellClassName: pinnedClasses('others'),
+      headerClassName: pinnedClasses('others'),
       sortable: false,
       filterable: false,
       // for the quick filter and CSV export
@@ -173,23 +205,7 @@ export function InstrumentTable(props: Props) {
         )
       },
     } as GridColDef<FrameRow>] : []),
-    {
-      field: 'comment',
-      headerName: 'Your comment',
-      description: readOnly
-        ? 'Your comment on this frame. Only tonight\'s frames can be commented on.'
-        : 'Your comment on this frame. Saved when you leave the field or press Enter; Esc undoes. The lock makes it private: only you (and admins) see it.',
-      flex: 1,
-      minWidth: config.comment_column_min_width,
-      cellClassName: PINNED_CLASS,
-      headerClassName: PINNED_CLASS,
-      disableColumnMenu: false,
-      hideable: false,
-      renderCell: (params) => readOnly
-        ? <ReadOnlyComment value={params.row.comment} isPrivate={params.row.comment_private} />
-        : <CommentCell koaid={params.row.koaid} value={params.row.comment} isPrivate={params.row.comment_private} onCommit={commitOne} />,
-    },
-  ], [instrument, commitOne, obsid, readOnly, anyOthers, others])
+  ], [instrument, commitOne, obsid, readOnly, anyOthers, others, othersWidth])
 
   // Leaving tonight for a past night drops the selection (and closes the bulk dialog).
   React.useEffect(() => {
@@ -218,6 +234,7 @@ export function InstrumentTable(props: Props) {
         onSortModelChange={setSortModel}
         columnVisibilityModel={visibility}
         onColumnVisibilityModelChange={setVisibility}
+        onColumnWidthChange={(params) => { if (params.colDef.field === 'others') setOthersWidth(params.width) }}
         initialState={{ pagination: { paginationModel: { pageSize: config.table_page_size } } }}
         pageSizeOptions={[25, 50, 100]}
         getRowClassName={(params) => (newKoaids.has(String(params.id)) ? NEW_ROW_CLASS : '')}
@@ -231,16 +248,23 @@ export function InstrumentTable(props: Props) {
           },
         }}
         sx={(theme) => ({
-          // DataGrid's column pinning is a Pro feature, so the comment column sticks to the
+          // DataGrid's column pinning is a Pro feature, so the comment columns stick to the
           // right edge with CSS instead, using the same z-indexes and background the Pro
           // pinned columns use (headers 40, above the column separators at 30; cells 30).
           [`& .${PINNED_CLASS}`]: {
             position: 'sticky',
-            // stop at the vertical scrollbar, which overlays the rightmost pixels of the rows
-            right: 'calc(var(--DataGrid-hasScrollY) * var(--DataGrid-scrollbarSize))',
             zIndex: 30,
             background: 'var(--DataGrid-pinnedBackground)',
             borderLeft: `1px solid ${theme.palette.divider}`,
+          },
+          // stop at the vertical scrollbar, which overlays the rightmost pixels of the rows
+          [`& .${PINNED_OTHERS_CLASS}`]: {
+            right: 'calc(var(--DataGrid-hasScrollY) * var(--DataGrid-scrollbarSize))',
+          },
+          [`& .${PINNED_COMMENT_CLASS}`]: {
+            right: `calc(var(--DataGrid-hasScrollY) * var(--DataGrid-scrollbarSize) + ${othersShown ? othersWidth : 0}px)`,
+          },
+          [`& .${PINNED_EDGE_CLASS}`]: {
             boxShadow: `-4px 0 6px -4px ${alpha(theme.palette.common.black, 0.4)}`,
           },
           [`& .MuiDataGrid-columnHeader.${PINNED_CLASS}`]: { zIndex: 40 },

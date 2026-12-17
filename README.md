@@ -119,9 +119,10 @@ and a program for it in `mock_schedule()` in `src/api/mock/mock_api.ts`.
 
 ## Mock details
 
-- Schedule: `<semester>_K123` (HIRESr, MOSFIRE) and `<semester>_ENG` (NIRC2-NGS) every night,
-  `<semester>_U045` (NIRES, KCWI) every night but each third HST date (3rd, 6th, ...), where
-  the semester is the night's.
+- Schedule: `<semester>_K123` (HIRESr) and `<semester>_ENG` (NIRC2-NGS, KCWI) every night,
+  `<semester>_U045` (KCWI) every night but each third HST date (3rd, 6th, ...), where
+  the semester is the night's. Science programs have one instrument each; ENG has two, as
+  engineering programs often do.
 - Each night is generated from a seed of semid, UT date and instrument, so it is the same
   every time and comments stay attached to their koaids.
 - Past nights are complete, future nights are empty. Tonight (today's UT date) starts 60%

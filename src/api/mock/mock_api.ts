@@ -31,14 +31,15 @@ const today_utdate = () => dayjs.utc().format('YYYYMMDD')
  * The fake telescope schedule for the HST night before a UT date: semid → scheduled
  * instrument names (as telSchedule spells them). K123 and ENG are on every night; U045 is
  * off every third night, so some past nights show a program that wasn't scheduled.
+ * Science programs get one instrument each; ENG has two, as engineering programs often do.
  */
 const mock_night_schedule = (utdate: string): Record<string, string[]> => {
   const night = dayjs.utc(utdate, 'YYYYMMDD').subtract(1, 'day')
   const sem = semester_for(night)
   return {
-    [`${sem}_K123`]: ['HIRESr', 'MOSFIRE'],
-    ...(night.date() % 3 === 0 ? {} : { [`${sem}_U045`]: ['NIRES', 'KCWI'] }),
-    [`${sem}_ENG`]: ['NIRC2-NGS'],
+    [`${sem}_K123`]: ['HIRESr'],
+    ...(night.date() % 3 === 0 ? {} : { [`${sem}_U045`]: ['KCWI'] }),
+    [`${sem}_ENG`]: ['NIRC2-NGS', 'KCWI'],
   }
 }
 

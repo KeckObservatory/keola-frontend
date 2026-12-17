@@ -27,18 +27,28 @@ export const semester_for = (date: dayjs.Dayjs): string => {
 
 const today_utdate = () => dayjs.utc().format('YYYYMMDD')
 
+// The fake programs, one instrument each, by telescope. Each night has one from each list,
+// taken in turn, so neighbouring nights have different programs and each comes back every
+// third night.
+const KECK1_PROGRAMS: [string, string][] = [['K123', 'HIRESr'], ['C210', 'MOSFIRE'], ['Y301', 'HIRESr']]
+const KECK2_PROGRAMS: [string, string][] = [['U045', 'KCWI'], ['N087', 'NIRES'], ['H155', 'KCWI']]
+
 /**
  * The fake telescope schedule for the HST night before a UT date: semid → scheduled
- * instrument names (as telSchedule spells them). K123 and ENG are on every night; U045 is
- * off every third night, so some past nights show a program that wasn't scheduled.
- * Science programs get one instrument each; ENG has two, as engineering programs often do.
+ * instrument names (as telSchedule spells them). Two science programs a night, rotating
+ * (see KECK1_PROGRAMS), so a past night lists other semids than tonight and an old link can
+ * name a program that wasn't scheduled. ENG is on every night, with two instruments, as
+ * engineering programs often have.
  */
 const mock_night_schedule = (utdate: string): Record<string, string[]> => {
   const night = dayjs.utc(utdate, 'YYYYMMDD').subtract(1, 'day')
   const sem = semester_for(night)
+  const n = Math.floor(night.valueOf() / 86_400_000) // days since 1970: the same night always gets the same programs
+  const [k1, k1Inst] = KECK1_PROGRAMS[n % 3]
+  const [k2, k2Inst] = KECK2_PROGRAMS[(n + 1) % 3]
   return {
-    [`${sem}_K123`]: ['HIRESr'],
-    ...(night.date() % 3 === 0 ? {} : { [`${sem}_U045`]: ['KCWI'] }),
+    [`${sem}_${k1}`]: [k1Inst],
+    [`${sem}_${k2}`]: [k2Inst],
     [`${sem}_ENG`]: ['NIRC2-NGS', 'KCWI'],
   }
 }

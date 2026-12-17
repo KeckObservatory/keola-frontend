@@ -25,9 +25,10 @@ The page shows tonight. Choose a program from the "Your Semid" pulldown (your pr
 the session, each with its instruments); the first is opened. You can also type a semid
 that isn't listed.
 
-To look at a past night, pick its UT date (the HST night is shown under it) and type or
-pick the semid: the semid list only offers tonight's programs, and the date doesn't change
-it. **Tonight** goes back. Past nights are read-only: their frames, frame comments and
+To look at a past night, pick its UT date (the HST night is shown under it). The semid
+list then offers your programs on that night; if the program you had open isn't one of
+them, the night's first program opens instead (a semid in a link is kept, so links to a
+night still work). **Tonight** goes back. Past nights are read-only: their frames, frame comments and
 night log are shown, but only tonight's (the live night's) can be commented on, added to,
 edited or deleted.
 
@@ -80,7 +81,7 @@ default today UT, so a link can open a past night), `darkState` (0/1).
 | Which instruments a night has | `GET /schedule/getSchedule?date=<HST night>&projcode=<semid's project code>` (the schedule service, `VITE_SCHEDULE_API_BASE`). Entries from the semid's semester give the instruments, as base names (`HIRESr` → `HIRES`). Tonight, the session's instruments stand in if the schedule has none |
 | Open a night | `GET /getFrames?semid&utdate&instrument&keywords` and `GET /getComments?semid&utdate&instrument`, once per instrument. `keywords` lists the table's FITS keywords (`keywords_for` in `src/instruments.ts`), so each header holds only those, as values: about 50× less data than whole headers |
 | Edit a comment, or comment on selected rows | `POST /setComment` `{comment, private, obsid, koaids[], instrument, semid, utdate}` → `{status, author_name}`. Each observer has their own comment on a frame; this saves yours (an empty comment deletes it). `obsid` is the author and must be the logged-in observer (403 otherwise) |
-| Program list, observer name | `request_session_data` (Socket.IO). Ideally it also returns `obsid` and each semid's instruments. |
+| Program list, observer name | `request_session_data` (Socket.IO) with `{utdate}`, again whenever the date changes: the night's programs the observer may open (as a PI, COI or scheduled observer, plus ENG and their ToOs; the same check the data routes make). Ideally it also returns `obsid` and each semid's instruments. |
 | New frames | `join_semid_room(semid, utdate)` then `receive_metadata_event` (Socket.IO) |
 | Open a night's log | `GET /getNightComments?semid&utdate&instrument` → `{status, night_comments: [...]}` |
 | Add to the night log | `POST /addNightComment` `{semid, utdate, instrument, comment, private}` → `{status, night_comment}` |

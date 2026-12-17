@@ -155,16 +155,18 @@ const require_known_instrument = (instrument: string) => {
 export const mock_api: KoaBackend = {
   live_updates: true,
 
-  async get_session_data(): Promise<SessionData> {
+  // The mock observer may open every program on the fake schedule.
+  async get_session_data(utdate = today_utdate()): Promise<SessionData> {
+    require_fields({ utdate })
     await latency()
-    const semids = Object.keys(mock_night_schedule(today_utdate()))
-    const programs = semids.map((semid) => ({ semid, instruments: mock_instruments(semid, today_utdate()) }))
+    const semids = Object.keys(mock_night_schedule(utdate))
+    const programs = semids.map((semid) => ({ semid, instruments: mock_instruments(semid, utdate) }))
     return {
       name: MOCK_OBSERVER.name,
       obsid: MOCK_OBSERVER.obsid,
       semids,
       programs,
-      date: dayjs.utc().subtract(1, 'day').format('YYYY-MM-DD'),
+      date: dayjs.utc(utdate, 'YYYYMMDD').subtract(1, 'day').format('YYYY-MM-DD'),
       instruments: [...new Set(programs.flatMap((p) => p.instruments))],
     }
   },

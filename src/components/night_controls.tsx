@@ -18,6 +18,7 @@ import { config } from '../config.ts'
 import { ScheduledProgram } from '../api/types.ts'
 
 interface Props {
+  /** the observer's programs on the shown night */
   semids: string[]
   /** instruments per semid, for the option labels */
   programs?: ScheduledProgram[]
@@ -60,7 +61,7 @@ export function NightControls(props: Props) {
         value={props.semid ?? null}
         onChange={(_, value) => props.onSemidChange(value?.trim() || undefined)}
         loading={!props.programsReady}
-        noOptionsText="You have no programs scheduled"
+        noOptionsText={props.isTonight ? 'You have no programs scheduled tonight' : 'You had no programs scheduled that night'}
         sx={{ width: 300 }}
         renderOption={(optionProps, semid) => {
           const { key, ...rest } = optionProps as typeof optionProps & { key: string }
@@ -78,11 +79,11 @@ export function NightControls(props: Props) {
             label="Your Semid"
             size="small"
             placeholder="2026B_K123"
-            helperText={props.semid ? (props.instruments.join(', ') || ' ') : `${props.semids.length} scheduled tonight`}
+            helperText={props.semid ? (props.instruments.join(', ') || ' ') : `${props.semids.length} scheduled ${props.isTonight ? 'tonight' : 'that night'}`}
           />
         )}
       />
-      {/* Picks the night to show; the semid list above stays tonight's programs. */}
+      {/* Picks the night to show; the semid list above is that night's programs. */}
       <DatePicker
         label="UT date"
         timezone="UTC"

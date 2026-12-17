@@ -39,8 +39,12 @@ function App() {
   const [darkState, setDarkState] = useQueryParam('darkState', withDefault(BooleanParam, true))
   const [semidParam, setSemidParam] = useQueryParam('semid', StringParam)
   const [utdateParam, setUtdateParam] = useQueryParam('utdate', StringParam)
+  // The observer's programs for the shown night; sessionUtdate is the night they were loaded for.
   const [session, setSession] = React.useState<SessionData>()
+  const [sessionUtdate, setSessionUtdate] = React.useState<string>()
   const [sessionError, setSessionError] = React.useState<string>()
+  // set when the date picker changes the night, so the program follows it (see below)
+  const dateChanged = React.useRef(false)
   const [snackbar, setSnackbar] = React.useState<SnackbarMessage>()
 
   const theme = React.useMemo(() => make_theme(darkState), [darkState])
@@ -48,19 +52,42 @@ function App() {
   const today = today_utdate()
   const utdate = utdateParam && dayjs.utc(utdateParam, config.utdate_format, true).isValid() ? utdateParam : today
   const isTonight = utdate === today
-  const setUtdate = (value: string) => setUtdateParam(value === today ? undefined : value)
+  const setUtdate = (value: string) => {
+    if (value !== utdate) dateChanged.current = true
+    setUtdateParam(value === today ? undefined : value)
+  }
   const nightText = isTonight ? 'tonight' : `on UT ${dayjs.utc(utdate, config.utdate_format).format(config.display_date_format)}`
 
+  // The program list is the night's: reload it whenever the night changes. The previous
+  // night's list (and the observer's name) stays up until the new one arrives.
   React.useEffect(() => {
-    koa_api.get_session_data()
-      .then(setSession)
-      .catch((e) => setSessionError(e instanceof Error ? e.message : String(e)))
-  }, [])
+    let cancelled = false
+    setSessionError(undefined)
+    koa_api.get_session_data(utdate)
+      .then((data) => {
+        if (cancelled) return
+        setSession(data)
+        setSessionUtdate(utdate)
+      })
+      .catch((e) => { if (!cancelled) setSessionError(e instanceof Error ? e.message : String(e)) })
+    return () => { cancelled = true }
+  }, [utdate])
+  const programsReady = sessionUtdate === utdate || !!sessionError
+  const nightSession = sessionUtdate === utdate ? session : undefined
 
-  const semid = semidParam ?? session?.semids[0]
-  // The night's instruments come from the telescope schedule. Tonight the session's list
-  // for the semid stands in when the schedule has none (or can't be reached).
-  const sessionInstruments = (isTonight && semid && session?.programs?.find((p) => p.semid === semid)?.instruments) || []
+  // After the date picker moves to another night, a program the observer had picked that
+  // isn't theirs that night gives way to the night's first one. A semid in a link (or typed
+  // in) is kept when the page opens, so links to someone's night still work.
+  React.useEffect(() => {
+    if (!nightSession || !dateChanged.current) return
+    dateChanged.current = false
+    if (semidParam && !nightSession.semids.includes(semidParam)) setSemidParam(undefined)
+  }, [nightSession, semidParam, setSemidParam])
+
+  const semid = semidParam ?? nightSession?.semids[0]
+  // The night's instruments come from the telescope schedule. The session's list for the
+  // semid stands in when the schedule has none (or can't be reached).
+  const sessionInstruments = (semid && nightSession?.programs?.find((p) => p.semid === semid)?.instruments) || []
   const night = useNightInstruments(semid, utdate, sessionInstruments)
   const instruments = night.instruments
   const notScheduled = !!semid && night.ready && instruments.length === 0
@@ -125,9 +152,9 @@ function App() {
           <Stack spacing={2}>
             <Paper sx={{ p: 2 }}>
               <NightControls
-                semids={session?.semids ?? []}
-                programs={session?.programs}
-                programsReady={!!session || !!sessionError}
+                semids={nightSession?.semids ?? []}
+                programs={nightSession?.programs}
+                programsReady={programsReady}
                 semid={semid}
                 onSemidChange={(value) => setSemidParam(value)}
                 instruments={instruments}
@@ -143,7 +170,7 @@ function App() {
               />
             </Paper>
 
-            {sessionError && <Alert severity="error">Could not load your session: {sessionError}</Alert>}
+            {sessionError && <Alert severity="error">Could not load your programs {nightText}: {sessionError}</Alert>}
             {log.error && <Alert severity="error" sx={{ whiteSpace: 'pre-line' }}>{log.error}</Alert>}
             {night.error && (
               <Alert severity="warning">Could not read the telescope schedule: {night.error}</Alert>
@@ -153,8 +180,8 @@ function App() {
                 {semid} is not on the telescope schedule {isTonight ? 'tonight' : `for the night of ${dayjs.utc(utdate, config.utdate_format).subtract(1, 'day').format('ddd YYYY-MM-DD')} HST`}, so there are no instruments to show frames for.
               </Alert>
             )}
-            {session && !semid && (
-              <Alert severity="info">You have no programs scheduled. Type a semid to see its frames.</Alert>
+            {nightSession && !semid && (
+              <Alert severity="info">You have no programs scheduled {nightText}. Pick another night, or type a semid to see its frames.</Alert>
             )}
 
             {semid && logInstrument && <NightLog log={nightComments} utdate={utdate} obsid={session?.obsid} readOnly={!isTonight} onError={onError} />}

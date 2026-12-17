@@ -96,9 +96,9 @@ export interface SetCommentRequest {
 }
 
 /**
- * What the request_session_data Socket.IO event answers: (name, semids, date, insts) for
- * the programs the observer is scheduled on (plus ToOs and ENG). date is the HST date
- * YYYY-MM-DD of tonight.
+ * What the request_session_data Socket.IO event answers for a UT night: (name, semids,
+ * date, insts) for the night's programs the observer may open (as a PI, COI or scheduled
+ * observer, plus ENG and their ToOs). date is the night's HST date YYYY-MM-DD.
  */
 /** A program on the night's schedule and the instruments it uses. */
 export interface ScheduledProgram {

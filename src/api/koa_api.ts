@@ -19,8 +19,12 @@ export interface FramesEvent extends Omit<MetadataEvent, 'headers'> {
 export interface KoaApi {
   /** true when subscribe_night actually delivers new frames */
   live_updates: boolean
-  /** request_session_data (Socket.IO): observer name, their semids and instruments, tonight's HST date */
-  get_session_data(): Promise<SessionData>
+  /**
+   * request_session_data (Socket.IO): the observer's name, and the programs (semids) they
+   * may open on a UT night, with their instruments and the night's HST date. utdate
+   * (YYYYMMDD) defaults to tonight.
+   */
+  get_session_data(utdate?: string): Promise<SessionData>
   /**
    * GET /getFrames: koa.headers rows for a program's UT night on one instrument, tonight or any past night.
    * With keywords (FITS keywords, e.g. keywords_for(instrument)), each row holds only those.
@@ -66,8 +70,8 @@ const http_api: KoaBackend = {
   live_updates: false,
 
   async get_session_data(): Promise<SessionData> {
-    // TODO: request_session_data is a Socket.IO event with no HTTP route yet. Until it is
-    // wired, the semid has to come from the URL (?semid=...) or be typed in.
+    // TODO: request_session_data is a Socket.IO event with no HTTP route yet. Once wired,
+    // emit it with {utdate}. Until then the semid has to come from the URL (?semid=...) or be typed in.
     return { name: '', semids: [], date: '', instruments: Object.keys(INSTRUMENTS) }
   },
 
@@ -123,7 +127,7 @@ const backend: KoaBackend = config.use_mock ? mock_api : http_api
 
 export const koa_api: KoaApi = {
   live_updates: backend.live_updates,
-  get_session_data: () => backend.get_session_data(),
+  get_session_data: (utdate) => backend.get_session_data(utdate),
   get_comments: (semid, utdate, instrument) => backend.get_comments(semid, utdate, instrument),
   set_comment: (req) => backend.set_comment(req),
   get_night_comments: (semid, utdate, instrument) => backend.get_night_comments(semid, utdate, instrument),
